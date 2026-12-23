@@ -6,7 +6,7 @@ import Translation
 final class SpikeViewModel: ObservableObject {
     @Published var isServerRunning: Bool = false
     @Published var serverError: String?
-    @Published var selectedBackend: ASRBackend = .sensevoice
+    @Published var selectedBackend: ASRBackend = .apple
     @Published var backendStates: [ASRBackend: ASRModelState] = [
         .qwen: .idle,
         .sensevoice: .idle,

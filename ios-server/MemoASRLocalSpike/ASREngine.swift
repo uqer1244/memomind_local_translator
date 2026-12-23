@@ -122,7 +122,7 @@ enum ASREngineError: LocalizedError {
 }
 
 actor ASREngine {
-    private var activeBackend: ASRBackend = .sensevoice
+    private var activeBackend: ASRBackend = .apple
     private var qwenModel: Qwen3CoreMLRunner?
     private var senseVoiceModel: SenseVoiceCoreMLRunner?
     private var appleRunner: AppleSpeechRunner?

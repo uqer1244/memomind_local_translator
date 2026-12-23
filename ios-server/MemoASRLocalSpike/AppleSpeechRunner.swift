@@ -26,6 +26,9 @@ enum AppleSpeechError: LocalizedError {
 /// Runs out-of-process in the OS speech daemon with minimal app memory footprint.
 actor AppleSpeechRunner {
     private var preparedLocaleIds: [String] = []
+    private var cachedLocales: [String: Locale] = [:]
+    private var cachedFormats: [String: AVAudioFormat] = [:]
+    private var verifiedInstalled: Set<String> = []
 
     static let defaultLocales = ["en-US", "ja-JP", "ko-KR", "zh-CN"]
 
@@ -44,9 +47,26 @@ actor AppleSpeechRunner {
             throw AppleSpeechError.unavailable
         }
 
-        let total = Double(max(defaultLocales.count, 1))
+        progress(0.15, "설치된 Apple STT 언어 확인 중...")
+        let installed = await SpeechTranscriber.installedLocales
         var readyIds: [String] = []
+        for locale in installed {
+            let normId = locale.identifier.replacingOccurrences(of: "_", with: "-")
+            cachedLocales[normId] = locale
+            verifiedInstalled.insert(locale.identifier)
+            readyIds.append(normId)
+        }
 
+        // Fast path: if at least one locale is already installed on-device, become ready immediately
+        // instead of blocking on downloading every default locale upfront.
+        if !readyIds.isEmpty {
+            preparedLocaleIds = readyIds
+            progress(1.0, "준비 완료 (\(readyIds.prefix(4).joined(separator: ", ")))")
+            return
+        }
+
+        // Otherwise install the primary locale first (en-US) so startup finishes quickly.
+        let total = Double(max(defaultLocales.count, 1))
         for (idx, rawId) in defaultLocales.enumerated() {
             progress(Double(idx) / total * 0.9, "Apple STT 언어 확인 중: \(rawId)")
             let reqLocale = Locale(identifier: rawId)
@@ -57,6 +77,8 @@ actor AppleSpeechRunner {
             let status = await AssetInventory.status(forModules: [module])
             switch status {
             case .installed:
+                cachedLocales[rawId] = resolved
+                verifiedInstalled.insert(resolved.identifier)
                 readyIds.append(resolved.identifier)
             case .supported:
                 do {
@@ -65,6 +87,8 @@ actor AppleSpeechRunner {
                     if let installReq = try await AssetInventory.assetInstallationRequest(supporting: [module]) {
                         try await installReq.downloadAndInstall()
                     }
+                    cachedLocales[rawId] = resolved
+                    verifiedInstalled.insert(resolved.identifier)
                     readyIds.append(resolved.identifier)
                 } catch {
                     print("[AppleSpeech] asset install failed for \(resolved.identifier): \(error.localizedDescription)")
@@ -76,6 +100,7 @@ actor AppleSpeechRunner {
             @unknown default:
                 continue
             }
+            if !readyIds.isEmpty { break }
         }
 
         guard !readyIds.isEmpty else {
@@ -97,16 +122,28 @@ actor AppleSpeechRunner {
         }
 
         let targetLocaleId = Self.bcp47Locale(for: language)
-        guard let resolved = await SpeechTranscriber.supportedLocale(equivalentTo: Locale(identifier: targetLocaleId)) else {
-            throw AppleSpeechError.noSupportedLocale(targetLocaleId)
+        let resolved: Locale
+        if let cached = cachedLocales[targetLocaleId] {
+            resolved = cached
+        } else {
+            guard let found = await SpeechTranscriber.supportedLocale(equivalentTo: Locale(identifier: targetLocaleId)) else {
+                throw AppleSpeechError.noSupportedLocale(targetLocaleId)
+            }
+            cachedLocales[targetLocaleId] = found
+            resolved = found
         }
 
         let transcriber = SpeechTranscriber(locale: resolved, preset: .transcription)
-        let status = await AssetInventory.status(forModules: [transcriber])
-        if status == .supported {
-            _ = try? await AssetInventory.reserve(locale: resolved)
-            if let installReq = try await AssetInventory.assetInstallationRequest(supporting: [transcriber]) {
-                try await installReq.downloadAndInstall()
+        if !verifiedInstalled.contains(resolved.identifier) {
+            let status = await AssetInventory.status(forModules: [transcriber])
+            if status == .installed {
+                verifiedInstalled.insert(resolved.identifier)
+            } else if status == .supported {
+                _ = try? await AssetInventory.reserve(locale: resolved)
+                if let installReq = try await AssetInventory.assetInstallationRequest(supporting: [transcriber]) {
+                    try await installReq.downloadAndInstall()
+                }
+                verifiedInstalled.insert(resolved.identifier)
             }
         }
 
@@ -119,10 +156,17 @@ actor AppleSpeechRunner {
             throw AppleSpeechError.audioConversionFailed("입력 포맷 생성 실패")
         }
 
-        let bestFormat = await SpeechAnalyzer.bestAvailableAudioFormat(
-            compatibleWith: [transcriber],
-            considering: inputFormat
-        ) ?? inputFormat
+        let bestFormat: AVAudioFormat
+        if let cachedFmt = cachedFormats[resolved.identifier] {
+            bestFormat = cachedFmt
+        } else {
+            let fmt = await SpeechAnalyzer.bestAvailableAudioFormat(
+                compatibleWith: [transcriber],
+                considering: inputFormat
+            ) ?? inputFormat
+            cachedFormats[resolved.identifier] = fmt
+            bestFormat = fmt
+        }
 
         let buffer = try Self.makePCMBuffer(from: audio, inputFormat: inputFormat, targetFormat: bestFormat)
         let stream = AsyncStream<AnalyzerInput> { continuation in
@@ -130,7 +174,9 @@ actor AppleSpeechRunner {
             continuation.finish()
         }
 
-        let options = SpeechAnalyzer.Options(priority: .userInitiated, modelRetention: .processLifetime)
+        // Release speech daemon resources promptly after transcription to reduce
+        // background contention with the Apple Translation daemon.
+        let options = SpeechAnalyzer.Options(priority: .userInitiated, modelRetention: .whileInUse)
         let analyzer = SpeechAnalyzer(modules: [transcriber], options: options)
 
         let collector = Task { () throws -> String in

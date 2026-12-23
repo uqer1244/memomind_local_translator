@@ -59,7 +59,7 @@ actor AppleTranslationService {
         guard let raw else { return nil }
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty { return nil }
-        let lower = trimmed.lowercased()
+        let lower = trimmed.replacingOccurrences(of: "_", with: "-").lowercased()
         switch lower {
         case "auto", "off", "none":
             return nil
@@ -85,7 +85,7 @@ actor AppleTranslationService {
             return "pt"
         case "russian", "ru", "ru-ru":
             return "ru"
-        case "arabic", "ar":
+        case "arabic", "ar", "ar-sa":
             return "ar"
         case "hindi", "hi":
             return "hi"
