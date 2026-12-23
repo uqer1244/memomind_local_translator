@@ -35,12 +35,19 @@
           <span class="meta-tag">600×350 GRAY_4</span>
         </div>
         <canvas id="hud-preview" width="600" height="350" aria-label="안경 자막 미리보기"></canvas>
+        <div class="vad-meter" aria-live="polite">
+          <span id="vad-label">대기중</span>
+          <div class="vad-track"><div id="vad-meter-fill" class="vad-fill"></div></div>
+        </div>
       </section>
 
       <div class="actions">
-        <button id="btn-record" class="btn-primary" type="button" disabled>듣기 시작</button>
+        <button id="btn-record" class="btn-primary" type="button" disabled>실시간 듣기 시작</button>
         <button id="btn-cancel" class="btn-secondary" type="button" disabled>취소</button>
       </div>
+      <button id="btn-reply" class="btn-reply" type="button" aria-pressed="false">
+        내 답변 전환 · 꺼짐
+      </button>
 
       <section class="card">
         <div class="card-head">
@@ -59,9 +66,18 @@
 
       <section class="card">
         <div class="card-head">
-          <h2>언어 및 마이크 설정</h2>
+          <h2>언어 및 실시간 설정</h2>
         </div>
         <div class="grid-2">
+          <label class="field">
+            <span>음성 인식 엔진</span>
+            <select id="asr-engine">
+              <option value="auto" selected>서버 기본 엔진</option>
+              <option value="sensevoice">SenseVoice (초고속 · ANE)</option>
+              <option value="apple">Apple STT (iOS 26 · 저메모리)</option>
+              <option value="qwen">Qwen3-ASR 0.6B (다국어)</option>
+            </select>
+          </label>
           <label class="field">
             <span>입력 언어</span>
             <select id="source-lang">
@@ -88,8 +104,15 @@
           <label class="field">
             <span>수음 방식</span>
             <select id="capture-mode">
-              <option value="manual" selected>수동 전송 (최대 15초)</option>
-              <option value="continuous">연속 5초 자동 전송</option>
+              <option value="realtime" selected>실시간 (VAD 자동 분할)</option>
+              <option value="manual">한 문장 (수동 · 최대 15초)</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>발화 호흡</span>
+            <select id="vad-profile">
+              <option value="conversation" selected>대화 (빠른 확정 · 0.7초)</option>
+              <option value="lecture">강의·회의 (긴 호흡 · 1.2초)</option>
             </select>
           </label>
           <label class="field">
@@ -107,6 +130,10 @@
               <option value="meetingAuto">모임 자동</option>
               <option value="nonWearerFocus">상대방 집중</option>
             </select>
+          </label>
+          <label class="switch-row">
+            <span>임시 자막</span>
+            <input id="interim-enabled" type="checkbox" checked>
           </label>
           <label class="switch-row">
             <span>노이즈 감소</span>

@@ -1,10 +1,12 @@
 import { createGMPlugin } from './vendor/gm-plugin-web-sdk.esm.js';
 import { GlassesRenderer } from './glasses-renderer.js';
 
-const STORAGE_KEY = 'memolocal.translator.settings.v1';
+const STORAGE_KEY = 'memolocal.translator.settings.v2';
 const DEFAULT_SERVER_URL = 'http://127.0.0.1:18649';
+const STREAM_CHUNK_FRAMES = 10; // 200ms @ 20ms/frame
+const REALTIME_MAX_MS = 60 * 60 * 1000; // 1h safety limit
 const MANUAL_MAX_FRAMES = 750; // 15s @ 20ms/frame
-const CONTINUOUS_WINDOW_FRAMES = 250; // 5s @ 20ms/frame
+const FALLBACK_CONTINUOUS_FRAMES = 250; // 5s @ 20ms/frame (legacy server fallback)
 const GMOP_MAGIC = [0x47, 0x4d, 0x4f, 0x50]; // "GMOP"
 
 const SHORT_LANG = {
@@ -39,17 +41,24 @@ const ui = {
   serverMeta: el('server-meta'),
   notice: el('notice'),
   previewCanvas: el('hud-preview'),
+  vadMeter: document.querySelector('.vad-meter'),
+  vadLabel: el('vad-label'),
+  vadMeterFill: el('vad-meter-fill'),
   btnRecord: el('btn-record'),
   btnCancel: el('btn-cancel'),
+  btnReply: el('btn-reply'),
   btnHealth: el('btn-health'),
   btnTestHud: el('btn-test-hud'),
   btnClearHistory: el('btn-clear-history'),
   serverUrl: el('server-url'),
+  asrEngine: el('asr-engine'),
   sourceLang: el('source-lang'),
   targetLang: el('target-lang'),
   captureMode: el('capture-mode'),
+  vadProfile: el('vad-profile'),
   displayMode: el('display-mode'),
   pickupMode: el('pickup-mode'),
+  interimEnabled: el('interim-enabled'),
   noiseReduction: el('noise-reduction'),
   historyList: el('history-list'),
 };
@@ -70,11 +79,22 @@ const state = {
   translated: '',
   elapsedMs: 0,
   langPair: 'AUTO→KO',
+  isInterim: false,
+  currentSegmentId: 0,
+  finalizedSegmentKeys: new Set(),
+  lastConfirmed: { source: '', translated: '', elapsedMs: 0, langPair: 'AUTO→KO' },
+  vadState: null,
+  rms: 0,
+  streamSessionId: null,
+  isRealtimeSession: false,
+  replyMode: false,
+  savedBeforeReply: null,
   history: [],
   activeCapture: null,
   captureStopping: false,
   captureCancelled: false,
   captureTimer: null,
+  streamQueue: Promise.resolve(),
   uploadQueue: Promise.resolve(),
   subscriptions: [],
 };
@@ -99,15 +119,55 @@ function setNotice(text, isError = false) {
   ui.notice.classList.toggle('error', isError);
 }
 
+function updateVadMeter() {
+  if (!ui.vadMeter || !ui.vadLabel || !ui.vadMeterFill) return;
+  const pct = Math.min(100, Math.round(Math.max(0, state.rms) * 900));
+  ui.vadMeterFill.style.width = `${state.activeCapture ? pct : 0}%`;
+
+  if (!state.activeCapture) {
+    ui.vadMeter.dataset.state = 'idle';
+    ui.vadLabel.textContent = state.isInterim ? '임시 자막' : '대기중';
+    return;
+  }
+  if (!state.isRealtimeSession) {
+    ui.vadMeter.dataset.state = 'speaking';
+    ui.vadLabel.textContent = '녹음 중';
+    return;
+  }
+  if (state.isInterim) {
+    ui.vadMeter.dataset.state = 'speaking';
+    ui.vadLabel.textContent = '임시 자막 갱신중';
+  } else if (state.vadState === 'speaking') {
+    ui.vadMeter.dataset.state = 'speaking';
+    ui.vadLabel.textContent = '발화 감지';
+  } else {
+    ui.vadMeter.dataset.state = 'silence';
+    ui.vadLabel.textContent = '무음 대기';
+  }
+}
+
 function updateControls() {
   const recording = Boolean(state.activeCapture);
+  const isRealtimeMode = ui.captureMode.value === 'realtime';
+
   ui.btnRecord.disabled = !state.bridgeReady || !state.canAudio || state.captureStopping;
-  ui.btnRecord.textContent = recording ? '전송 및 중지' : '듣기 시작';
+  if (recording) {
+    ui.btnRecord.textContent = state.isRealtimeSession ? '듣기 종료' : '전송 및 중지';
+  } else {
+    ui.btnRecord.textContent = isRealtimeMode ? '실시간 듣기 시작' : '듣기 시작';
+  }
   ui.btnRecord.classList.toggle('recording', recording);
   ui.btnCancel.disabled = !recording;
 
+  ui.btnReply.classList.toggle('active', state.replyMode);
+  ui.btnReply.setAttribute('aria-pressed', String(state.replyMode));
+  ui.btnReply.textContent = state.replyMode
+    ? `내 답변 모드 · ${buildLangPair()} (해제)`
+    : '내 답변 전환 · 꺼짐';
+
   ui.phasePill.dataset.phase = state.phase;
   ui.phaseLabel.textContent = state.statusLabel;
+  updateVadMeter();
 }
 
 async function renderHud() {
@@ -123,6 +183,10 @@ async function renderHud() {
         source: state.source,
         translated: state.translated,
         displayMode: ui.displayMode.value,
+        isInterim: state.isInterim,
+        vadState: state.vadState,
+        isRealtime: state.isRealtimeSession,
+        replyMode: state.replyMode,
       },
       {
         connected: state.deviceConnected,
@@ -146,15 +210,23 @@ function renderHistory() {
 
   for (const item of state.history.slice(0, 20)) {
     const li = document.createElement('li');
-    li.className = 'history-item';
+    li.className = `history-item${item.isInterim ? ' interim' : ''}`;
 
     const top = document.createElement('div');
     top.className = 'history-top';
+
+    const left = document.createElement('span');
+    left.className = 'history-meta-left';
+    const badge = document.createElement('span');
+    badge.className = `history-badge${item.isInterim ? ' interim' : ''}`;
+    badge.textContent = item.isInterim ? '임시' : '확정';
     const pairSpan = document.createElement('span');
     pairSpan.textContent = item.langPair;
+    left.append(badge, pairSpan);
+
     const msSpan = document.createElement('span');
     msSpan.textContent = item.timingText;
-    top.append(pairSpan, msSpan);
+    top.append(left, msSpan);
 
     li.appendChild(top);
 
@@ -174,10 +246,22 @@ function renderHistory() {
   }
 }
 
-function pushHistory(entry) {
+function upsertHistoryItem(entry) {
+  if (entry.key) {
+    const idx = state.history.findIndex((item) => item.key === entry.key);
+    if (idx >= 0) {
+      state.history[idx] = entry;
+      renderHistory();
+      return;
+    }
+  }
   state.history.unshift(entry);
   if (state.history.length > 30) state.history.length = 30;
   renderHistory();
+}
+
+function commitConfirmed(source, translated, elapsedMs, langPair) {
+  state.lastConfirmed = { source, translated, elapsedMs, langPair };
 }
 
 async function saveSettings() {
@@ -185,11 +269,14 @@ async function saveSettings() {
   try {
     await gm.storage.set(STORAGE_KEY, {
       serverUrl: ui.serverUrl.value.trim(),
+      asrEngine: ui.asrEngine.value,
       sourceLang: ui.sourceLang.value,
       targetLang: ui.targetLang.value,
       captureMode: ui.captureMode.value,
+      vadProfile: ui.vadProfile.value,
       displayMode: ui.displayMode.value,
       pickupMode: ui.pickupMode.value,
+      interimEnabled: ui.interimEnabled.checked,
       noiseReduction: ui.noiseReduction.checked,
     });
   } catch {
@@ -204,11 +291,14 @@ async function loadSettings() {
     const value = saved?.value ?? saved;
     if (!value || typeof value !== 'object') return;
     if (typeof value.serverUrl === 'string' && value.serverUrl) ui.serverUrl.value = value.serverUrl;
+    if (typeof value.asrEngine === 'string') ui.asrEngine.value = value.asrEngine;
     if (typeof value.sourceLang === 'string') ui.sourceLang.value = value.sourceLang;
     if (typeof value.targetLang === 'string') ui.targetLang.value = value.targetLang;
     if (typeof value.captureMode === 'string') ui.captureMode.value = value.captureMode;
+    if (typeof value.vadProfile === 'string') ui.vadProfile.value = value.vadProfile;
     if (typeof value.displayMode === 'string') ui.displayMode.value = value.displayMode;
     if (typeof value.pickupMode === 'string') ui.pickupMode.value = value.pickupMode;
+    if (typeof value.interimEnabled === 'boolean') ui.interimEnabled.checked = value.interimEnabled;
     if (typeof value.noiseReduction === 'boolean') ui.noiseReduction.checked = value.noiseReduction;
   } catch {
     // Ignore optional storage load error.
@@ -237,7 +327,8 @@ async function checkHealth() {
     state.serverReachable = true;
     ui.serverStatus.textContent = data.modelState === 'ready' ? '준비됨' : '연결됨';
     const packs = Array.isArray(data.installedTranslationPacks) ? data.installedTranslationPacks.length : 0;
-    ui.serverMeta.textContent = `${data.appState || '?'} · ${data.availableMemoryMB ?? '?'}MB · 번역팩 ${packs}`;
+    const activeEngine = data.activeEngine ? `${data.activeEngine} · ` : '';
+    ui.serverMeta.textContent = `${activeEngine}${data.appState || '?'} · ${data.availableMemoryMB ?? '?'}MB · 번역팩 ${packs}`;
     if (data.modelState !== 'ready') {
       setNotice(`서버 연결됨 (모델 상태: ${data.modelState}). 아이폰 앱에서 모델 로드를 완료하세요.`, true);
     } else {
@@ -256,6 +347,7 @@ async function checkHealth() {
 async function runTranslateAndDisplayTest() {
   state.phase = 'processing';
   state.statusLabel = '처리중';
+  state.isInterim = false;
   await renderHud();
 
   const sampleText = 'The train leaves at six, not seven.';
@@ -275,8 +367,13 @@ async function runTranslateAndDisplayTest() {
     state.source = data.sourceText || sampleText;
     state.translated = data.translatedText || '';
     state.elapsedMs = data.elapsedMs || 0;
-    pushHistory({
-      langPair: `${shortCode(data.sourceLanguage)}→${shortCode(data.targetLanguage)}`,
+    state.isInterim = false;
+    const pair = `${shortCode(data.sourceLanguage)}→${shortCode(data.targetLanguage)}`;
+    commitConfirmed(state.source, state.translated, state.elapsedMs, pair);
+    upsertHistoryItem({
+      key: `test-${Date.now()}`,
+      isInterim: false,
+      langPair: pair,
       source: state.source,
       translated: state.translated,
       timingText: `번역 ${data.elapsedMs}ms`,
@@ -306,18 +403,147 @@ function buildGmopPayload(packets) {
   return out;
 }
 
+function toggleReplyMode() {
+  if (!state.replyMode) {
+    const prevSrc = ui.sourceLang.value;
+    const prevDst = ui.targetLang.value;
+    state.savedBeforeReply = { sourceLang: prevSrc, targetLang: prevDst };
+
+    let nextSrc = 'Korean';
+    let nextDst = 'English';
+    if (prevDst && prevDst !== 'Off') {
+      nextSrc = prevDst;
+      if (prevSrc && prevSrc !== 'Auto' && prevSrc !== prevDst) {
+        nextDst = prevSrc;
+      } else {
+        nextDst = prevDst === 'Korean' ? 'English' : 'Korean';
+      }
+    }
+    ui.sourceLang.value = nextSrc;
+    ui.targetLang.value = nextDst;
+    state.replyMode = true;
+    setNotice(`내 답변 모드 켜짐 (${buildLangPair()})`);
+  } else {
+    if (state.savedBeforeReply) {
+      ui.sourceLang.value = state.savedBeforeReply.sourceLang;
+      ui.targetLang.value = state.savedBeforeReply.targetLang;
+    }
+    state.savedBeforeReply = null;
+    state.replyMode = false;
+    setNotice(`내 답변 모드 해제 (${buildLangPair()})`);
+  }
+
+  void saveSettings();
+  if (state.activeCapture) {
+    setNotice(`언어 방향 변경됨 (${buildLangPair()}) · 다음 듣기 시작부터 적용됩니다.`);
+  }
+  void renderHud();
+}
+
+function applyStreamEvent(ev, sessionId) {
+  if (!ev || !ev.segmentId) return;
+  const key = `${sessionId}:${ev.segmentId}`;
+
+  if (ev.kind === 'interim') {
+    if (state.finalizedSegmentKeys.has(key)) return;
+    state.isInterim = true;
+    state.currentSegmentId = ev.segmentId;
+    state.source = ev.text || '';
+    state.translated = ev.translatedText || '';
+    state.elapsedMs = ev.elapsedMs || 0;
+    const pair = buildLangPair(ev.language || ui.sourceLang.value, ev.targetLanguage || ui.targetLang.value);
+    upsertHistoryItem({
+      key,
+      isInterim: true,
+      langPair: pair,
+      source: state.source,
+      translated: state.translated,
+      timingText: `임시 · ${ev.elapsedMs}ms`,
+    });
+    return;
+  }
+
+  if (ev.kind === 'final') {
+    state.finalizedSegmentKeys.add(key);
+    state.isInterim = false;
+    state.currentSegmentId = ev.segmentId;
+    state.source = ev.text || '';
+    state.translated = ev.translatedText || '';
+    state.elapsedMs = ev.elapsedMs || 0;
+    const pair = buildLangPair(ev.language || ui.sourceLang.value, ev.targetLanguage || ui.targetLang.value);
+    const engineTag = ev.engine ? `[${ev.engine}] ` : '';
+    const timing = ev.translateMs != null
+      ? `${engineTag}ASR ${ev.asrMs}ms + 번역 ${ev.translateMs}ms`
+      : `${engineTag}ASR ${ev.asrMs ?? ev.elapsedMs}ms`;
+    commitConfirmed(state.source, state.translated, state.elapsedMs, pair);
+    upsertHistoryItem({
+      key,
+      isInterim: false,
+      langPair: pair,
+      source: state.source,
+      translated: state.translated,
+      timingText: timing,
+    });
+    if (ev.translationError) {
+      setNotice(`인식 완료 (${ev.asrMs}ms) · 번역 실패: ${ev.translationError}`, true);
+    } else {
+      setNotice(`확정 (${timing}): ${state.translated || state.source}`);
+    }
+  }
+}
+
+function enqueueStreamChunk(sessionId, packets) {
+  if (!sessionId || !packets || packets.length === 0) return;
+  const payload = buildGmopPayload(packets);
+
+  state.streamQueue = state.streamQueue.then(async () => {
+    if (state.captureCancelled || state.streamSessionId !== sessionId) return;
+    try {
+      const res = await fetch(`${getServerUrl()}/stream/chunk?sessionId=${encodeURIComponent(sessionId)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/octet-stream' },
+        body: payload,
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || `HTTP ${res.status}`);
+      }
+      const prevVad = state.vadState;
+      state.vadState = data.vadState || 'silence';
+      state.rms = typeof data.rms === 'number' ? data.rms : 0;
+
+      const events = Array.isArray(data.events) ? data.events : [];
+      for (const ev of events) {
+        applyStreamEvent(ev, sessionId);
+      }
+
+      if (events.length > 0 || prevVad !== state.vadState) {
+        await renderHud();
+      } else {
+        updateVadMeter();
+      }
+    } catch (error) {
+      if (!state.captureCancelled) {
+        setNotice(`스트림 청크 오류: ${error?.message || error}`, true);
+      }
+    }
+  });
+}
+
 function enqueueTranscribe(packets) {
   if (!packets || packets.length === 0) return;
   const payload = buildGmopPayload(packets);
   const srcLang = ui.sourceLang.value;
   const targetLang = ui.targetLang.value;
   const qs = new URLSearchParams();
+  if (ui.asrEngine.value && ui.asrEngine.value !== 'auto') qs.set('engine', ui.asrEngine.value);
   if (srcLang && srcLang !== 'Auto') qs.set('lang', srcLang);
   if (targetLang && targetLang !== 'Off') qs.set('target', targetLang);
 
   state.uploadQueue = state.uploadQueue.then(async () => {
     state.phase = 'processing';
     state.statusLabel = '처리중';
+    state.isInterim = false;
     await renderHud();
 
     try {
@@ -337,14 +563,19 @@ function enqueueTranscribe(packets) {
       state.source = data.text || '';
       state.translated = data.translatedText || '';
       state.elapsedMs = data.elapsedMs || 0;
+      state.isInterim = false;
 
       const pair = buildLangPair(data.language || srcLang, data.targetLanguage || targetLang);
+      const engineTag = data.engine ? `[${data.engine}] ` : '';
       const timing = data.translateMs != null
-        ? `ASR ${data.asrMs}ms + 번역 ${data.translateMs}ms`
-        : `ASR ${data.asrMs ?? data.elapsedMs}ms`;
+        ? `${engineTag}ASR ${data.asrMs}ms + 번역 ${data.translateMs}ms`
+        : `${engineTag}ASR ${data.asrMs ?? data.elapsedMs}ms`;
 
       if (state.source || state.translated) {
-        pushHistory({
+        commitConfirmed(state.source, state.translated, state.elapsedMs, pair);
+        upsertHistoryItem({
+          key: `single-${Date.now()}`,
+          isInterim: false,
           langPair: pair,
           source: state.source,
           translated: state.translated,
@@ -368,26 +599,186 @@ function enqueueTranscribe(packets) {
   });
 }
 
-async function startCapture() {
-  if (!state.bridgeReady || !state.canAudio || state.activeCapture || state.captureStopping) return;
-
-  const isContinuous = ui.captureMode.value === 'continuous';
-  const options = {
-    profile: 'reliable',
-    pickupMode: ui.pickupMode.value,
-    noiseReduction: ui.noiseReduction.checked,
+async function startRealtimeCapture() {
+  const body = {
+    engine: ui.asrEngine.value === 'auto' ? null : ui.asrEngine.value,
+    lang: ui.sourceLang.value === 'Auto' ? null : ui.sourceLang.value,
+    target: ui.targetLang.value === 'Off' ? null : ui.targetLang.value,
+    profile: ui.vadProfile.value,
+    interimEnabled: ui.interimEnabled.checked,
   };
 
+  let sessionData;
+  try {
+    const res = await fetch(`${getServerUrl()}/stream/start`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    if (res.status === 404) {
+      setNotice('구버전 서버 감지: 5초 자동 전송 모드로 동작합니다.');
+      await startLegacyCapture(true);
+      return;
+    }
+    sessionData = await res.json();
+    if (!res.ok || !sessionData.ok) {
+      throw new Error(sessionData.error || `HTTP ${res.status}`);
+    }
+  } catch (error) {
+    state.phase = 'error';
+    state.statusLabel = '오류';
+    setNotice(`실시간 세션 시작 실패: ${error?.message || error}`, true);
+    await renderHud();
+    return;
+  }
+
+  const sessionId = sessionData.sessionId;
   state.captureCancelled = false;
+  state.streamSessionId = sessionId;
+  state.isRealtimeSession = true;
+  state.vadState = 'silence';
+  state.rms = 0;
+  state.phase = 'recording';
+  state.statusLabel = '실시간 듣기';
+  setNotice(
+    `실시간 VAD 듣기 시작 (${sessionData.profile === 'lecture' ? '강의·회의' : '대화'} · 임시 자막 ${sessionData.interimEnabled ? '켜짐' : '꺼짐'})`,
+  );
+  await renderHud();
+
+  let capture;
+  try {
+    capture = await gm.audio.openCapture({
+      profile: 'reliable',
+      pickupMode: ui.pickupMode.value,
+      noiseReduction: ui.noiseReduction.checked,
+    });
+  } catch (error) {
+    void fetch(`${getServerUrl()}/stream/cancel?sessionId=${encodeURIComponent(sessionId)}`, { method: 'POST' }).catch(() => {});
+    state.streamSessionId = null;
+    state.isRealtimeSession = false;
+    state.vadState = null;
+    state.phase = 'error';
+    state.statusLabel = '오류';
+    setNotice(`마이크 시작 실패: ${error?.message || error}`, true);
+    await renderHud();
+    return;
+  }
+
+  state.activeCapture = capture;
+  state.streamQueue = Promise.resolve();
+  updateControls();
+
+  state.captureTimer = setTimeout(() => {
+    if (state.activeCapture === capture) {
+      setNotice('1시간 안전 상한에 도달해 실시간 듣기를 마무리합니다.');
+      void stopCapture(false);
+    }
+  }, REALTIME_MAX_MS);
+
+  const packets = [];
+  const reader = capture.stream.getReader();
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      if (!value || !Array.isArray(value.frameLengths)) continue;
+
+      let offset = 0;
+      for (const len of value.frameLengths) {
+        if (!Number.isInteger(len) || len < 1 || offset + len > value.data.length) continue;
+        packets.push(value.data.slice(offset, offset + len));
+        offset += len;
+
+        if (packets.length >= STREAM_CHUNK_FRAMES) {
+          const batch = packets.splice(0, packets.length);
+          if (!state.captureCancelled) enqueueStreamChunk(sessionId, batch);
+        }
+      }
+    }
+  } catch (error) {
+    if (!state.captureCancelled) {
+      setNotice(`오디오 스트림 오류: ${error?.message || error}`, true);
+    }
+  } finally {
+    reader.releaseLock();
+    clearTimeout(state.captureTimer);
+    state.captureTimer = null;
+
+    if (state.activeCapture === capture) {
+      state.activeCapture = null;
+    }
+
+    if (state.captureCancelled) {
+      void fetch(`${getServerUrl()}/stream/cancel?sessionId=${encodeURIComponent(sessionId)}`, { method: 'POST' }).catch(() => {});
+      if (state.isInterim) {
+        state.isInterim = false;
+        state.source = state.lastConfirmed.source;
+        state.translated = state.lastConfirmed.translated;
+        state.elapsedMs = state.lastConfirmed.elapsedMs;
+        state.history = state.history.filter((item) => !item.isInterim);
+        renderHistory();
+      }
+      state.streamSessionId = null;
+      state.isRealtimeSession = false;
+      state.vadState = null;
+      state.rms = 0;
+      state.phase = 'ready';
+      state.statusLabel = '대기중';
+      setNotice('실시간 듣기가 취소되었습니다.');
+      await renderHud();
+    } else {
+      if (packets.length > 0) {
+        enqueueStreamChunk(sessionId, packets.splice(0, packets.length));
+      }
+      state.phase = 'processing';
+      state.statusLabel = '마무리 중';
+      await renderHud();
+
+      await state.streamQueue;
+      try {
+        const stopRes = await fetch(`${getServerUrl()}/stream/stop?sessionId=${encodeURIComponent(sessionId)}`, {
+          method: 'POST',
+        });
+        if (stopRes.ok) {
+          const stopData = await stopRes.json();
+          const finals = Array.isArray(stopData.events) ? stopData.events : [];
+          for (const ev of finals) {
+            applyStreamEvent(ev, sessionId);
+          }
+        }
+      } catch (error) {
+        setNotice(`세션 마무리 오류: ${error?.message || error}`, true);
+      }
+
+      state.streamSessionId = null;
+      state.isRealtimeSession = false;
+      state.vadState = null;
+      state.rms = 0;
+      state.phase = 'ready';
+      state.statusLabel = '대기중';
+      await renderHud();
+    }
+    updateControls();
+  }
+}
+
+async function startLegacyCapture(isFallbackContinuous = false) {
+  state.captureCancelled = false;
+  state.isRealtimeSession = false;
+  state.vadState = null;
   state.phase = 'recording';
   state.statusLabel = '녹음중';
-  setNotice(isContinuous ? '연속 5초 단위로 안경 마이크 수음 중…' : '안경 마이크 녹음 중… (최대 15초)');
+  setNotice(isFallbackContinuous ? '연속 5초 단위로 안경 마이크 수음 중…' : '안경 마이크 녹음 중… (최대 15초)');
   await renderHud();
   void notifyServerPhase('recording', '녹음중');
 
   let capture;
   try {
-    capture = await gm.audio.openCapture(options);
+    capture = await gm.audio.openCapture({
+      profile: 'reliable',
+      pickupMode: ui.pickupMode.value,
+      noiseReduction: ui.noiseReduction.checked,
+    });
   } catch (error) {
     state.phase = 'error';
     state.statusLabel = '오류';
@@ -403,7 +794,7 @@ async function startCapture() {
   const packets = [];
   let frameCount = 0;
 
-  if (!isContinuous) {
+  if (!isFallbackContinuous) {
     state.captureTimer = setTimeout(() => {
       if (state.activeCapture === capture) {
         void stopCapture(false);
@@ -425,15 +816,15 @@ async function startCapture() {
         offset += len;
         frameCount += 1;
 
-        if (isContinuous && packets.length >= CONTINUOUS_WINDOW_FRAMES) {
+        if (isFallbackContinuous && packets.length >= FALLBACK_CONTINUOUS_FRAMES) {
           const batch = packets.splice(0, packets.length);
           if (!state.captureCancelled) enqueueTranscribe(batch);
-        } else if (!isContinuous && frameCount >= MANUAL_MAX_FRAMES) {
+        } else if (!isFallbackContinuous && frameCount >= MANUAL_MAX_FRAMES) {
           break;
         }
       }
 
-      if (!isContinuous && frameCount >= MANUAL_MAX_FRAMES) {
+      if (!isFallbackContinuous && frameCount >= MANUAL_MAX_FRAMES) {
         void stopCapture(false);
         break;
       }
@@ -466,6 +857,15 @@ async function startCapture() {
       await renderHud();
     }
     updateControls();
+  }
+}
+
+async function startCapture() {
+  if (!state.bridgeReady || !state.canAudio || state.activeCapture || state.captureStopping) return;
+  if (ui.captureMode.value === 'realtime') {
+    await startRealtimeCapture();
+  } else {
+    await startLegacyCapture(false);
   }
 }
 
@@ -505,6 +905,7 @@ function handleGlassesButton(event) {
     toggleDisplayMode();
   } else if (action === 'long') {
     if (state.activeCapture) void stopCapture(true);
+    else toggleReplyMode();
   }
 }
 
@@ -598,6 +999,7 @@ ui.btnRecord.addEventListener('click', () => {
   else void startCapture();
 });
 ui.btnCancel.addEventListener('click', () => void stopCapture(true));
+ui.btnReply.addEventListener('click', () => toggleReplyMode());
 ui.btnHealth.addEventListener('click', () => {
   void saveSettings();
   void checkHealth();
@@ -608,10 +1010,22 @@ ui.btnTestHud.addEventListener('click', () => {
 });
 ui.btnClearHistory.addEventListener('click', () => {
   state.history = [];
+  state.finalizedSegmentKeys.clear();
   renderHistory();
 });
 
-for (const input of [ui.serverUrl, ui.sourceLang, ui.targetLang, ui.captureMode, ui.displayMode, ui.pickupMode, ui.noiseReduction]) {
+for (const input of [
+  ui.serverUrl,
+  ui.asrEngine,
+  ui.sourceLang,
+  ui.targetLang,
+  ui.captureMode,
+  ui.vadProfile,
+  ui.displayMode,
+  ui.pickupMode,
+  ui.interimEnabled,
+  ui.noiseReduction,
+]) {
   input.addEventListener('change', () => {
     void saveSettings();
     void renderHud();

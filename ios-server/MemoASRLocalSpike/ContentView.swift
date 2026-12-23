@@ -6,6 +6,12 @@ import Translation
 final class SpikeViewModel: ObservableObject {
     @Published var isServerRunning: Bool = false
     @Published var serverError: String?
+    @Published var selectedBackend: ASRBackend = .sensevoice
+    @Published var backendStates: [ASRBackend: ASRModelState] = [
+        .qwen: .idle,
+        .sensevoice: .idle,
+        .apple: .idle,
+    ]
     @Published var modelState: ASRModelState = .idle
     @Published var modelProgress: Double = 0
     @Published var modelStatusText: String = "미로드"
@@ -40,6 +46,7 @@ final class SpikeViewModel: ObservableObject {
     let liveActivity = LiveActivityManager()
     let asrEngine = ASREngine()
     let translationService = AppleTranslationService()
+    private var streamManager: RealtimeStreamManager?
     private var server: LocalHTTPServer?
     private var statsTimer: Timer?
 
@@ -106,13 +113,74 @@ final class SpikeViewModel: ObservableObject {
                 self.currentPhase = phase
                 self.currentStatusLabel = label
                 self.pushLiveActivity(force: true)
+            },
+            onEngineSelect: { [weak self] backend, shouldLoad in
+                guard let self else { return }
+                self.selectBackend(backend)
+                if shouldLoad {
+                    if case .ready = self.backendStates[backend] ?? .idle {
+                        return
+                    }
+                    self.loadModel()
+                }
             }
         )
+
+        let stream = RealtimeStreamManager(
+            asrEngine: asrEngine,
+            translationService: translationService,
+            onFinalCaption: { [weak self] result in
+                guard let self else { return }
+                self.requestCount += 1
+                self.lastLatencyMs = result.elapsedMs
+                self.lastRTFx = result.rtfx
+                self.lastTranscript = result.text
+                self.lastTranslation = result.translatedText ?? ""
+                self.activeLanguageLabel = result.language ?? "Auto"
+                if let target = result.targetLanguage, !target.isEmpty {
+                    self.targetLanguage = target
+                }
+                self.appendCaption(
+                    source: result.text,
+                    translated: result.translatedText,
+                    sourceLang: result.language,
+                    targetLang: result.targetLanguage
+                )
+                let preview = result.translatedText ?? result.text
+                self.logs.insert(ServerLogEntry(
+                    timestamp: Date(),
+                    method: "STREAM",
+                    path: "/stream/final",
+                    status: 200,
+                    appState: result.appState,
+                    elapsedMs: result.elapsedMs,
+                    summary: "\(result.audioSec)s \(result.rtfx)x \"\(preview.prefix(40))\""
+                ), at: 0)
+                if self.logs.count > 50 { self.logs.removeLast(self.logs.count - 50) }
+                self.refreshStats()
+                self.pushLiveActivity(force: true)
+            },
+            onStreamActiveChange: { [weak self] active in
+                guard let self else { return }
+                if active {
+                    self.currentPhase = "recording"
+                    self.currentStatusLabel = "실시간 듣기"
+                } else {
+                    let isReady: Bool
+                    if case .ready = self.modelState { isReady = true } else { isReady = false }
+                    self.currentPhase = isReady ? "done" : "unloaded"
+                    self.currentStatusLabel = isReady ? "대기중" : "로딩전"
+                }
+                self.pushLiveActivity(force: true)
+            }
+        )
+        self.streamManager = stream
 
         self.server = LocalHTTPServer(
             port: LocalHTTPServer.defaultPort,
             asrEngine: asrEngine,
             translationService: translationService,
+            streamManager: stream,
             snapshotProvider: provider,
             onStateChange: { [weak self] running, error in
                 self?.isServerRunning = running
@@ -321,8 +389,43 @@ final class SpikeViewModel: ObservableObject {
         }
     }
 
+    func selectBackend(_ backend: ASRBackend) {
+        selectedBackend = backend
+        let st = backendStates[backend] ?? .idle
+        modelState = st
+        switch st {
+        case .idle:
+            modelProgress = 0
+            modelStatusText = "미로드"
+            currentPhase = "unloaded"
+            currentStatusLabel = "로딩전"
+        case .loading(let pct, let status):
+            modelProgress = pct
+            modelStatusText = status
+            currentPhase = "loading"
+            currentStatusLabel = String(format: "로딩중 %.0f%%", pct * 100)
+        case .ready:
+            modelProgress = 1.0
+            modelStatusText = "준비 완료 (\(backend.displayName))"
+            currentPhase = "ready"
+            currentStatusLabel = "대기중"
+        case .failed(let msg):
+            modelProgress = 0
+            modelStatusText = "실패: \(msg)"
+            currentPhase = "error"
+            currentStatusLabel = "오류"
+        }
+        Task { [weak self] in
+            guard let self else { return }
+            await self.asrEngine.selectBackend(backend)
+        }
+        pushLiveActivity(force: true)
+    }
+
     func loadModel() {
-        guard case .loading = modelState else {
+        let target = selectedBackend
+        guard case .loading = backendStates[target] ?? .idle else {
+            backendStates[target] = .loading(progress: 0, status: "다운로드/로딩 시작...")
             modelState = .loading(progress: 0, status: "다운로드/로딩 시작...")
             modelProgress = 0
             modelStatusText = "다운로드/로딩 시작..."
@@ -332,9 +435,11 @@ final class SpikeViewModel: ObservableObject {
             Task { [weak self] in
                 guard let self else { return }
                 do {
-                    try await self.asrEngine.loadModel { [weak self] pct, msg in
+                    try await self.asrEngine.loadModel(backend: target) { [weak self] pct, msg in
                         Task { @MainActor [weak self] in
                             guard let self else { return }
+                            self.backendStates[target] = .loading(progress: pct, status: msg)
+                            guard self.selectedBackend == target else { return }
                             self.modelProgress = pct
                             self.modelStatusText = msg
                             self.modelState = .loading(progress: pct, status: msg)
@@ -343,18 +448,27 @@ final class SpikeViewModel: ObservableObject {
                             self.pushLiveActivity(force: false)
                         }
                     }
-                    self.modelState = .ready
-                    self.modelProgress = 1.0
-                    self.modelStatusText = "준비 완료 (ANE + CPU)"
-                    self.currentPhase = "ready"
-                    self.currentStatusLabel = "대기중"
+                    // Sync CoreML mutual exclusion states
+                    self.backendStates[.qwen] = await self.asrEngine.state(for: .qwen)
+                    self.backendStates[.sensevoice] = await self.asrEngine.state(for: .sensevoice)
+                    self.backendStates[.apple] = await self.asrEngine.state(for: .apple)
+                    if self.selectedBackend == target {
+                        self.modelState = .ready
+                        self.modelProgress = 1.0
+                        self.modelStatusText = "준비 완료 (\(target.displayName))"
+                        self.currentPhase = "ready"
+                        self.currentStatusLabel = "대기중"
+                    }
                     self.refreshStats()
                     self.pushLiveActivity(force: true)
                 } catch {
-                    self.modelState = .failed(error.localizedDescription)
-                    self.modelStatusText = "실패: \(error.localizedDescription)"
-                    self.currentPhase = "error"
-                    self.currentStatusLabel = "오류"
+                    self.backendStates[target] = .failed(error.localizedDescription)
+                    if self.selectedBackend == target {
+                        self.modelState = .failed(error.localizedDescription)
+                        self.modelStatusText = "실패: \(error.localizedDescription)"
+                        self.currentPhase = "error"
+                        self.currentStatusLabel = "오류"
+                    }
                     self.pushLiveActivity(force: true)
                 }
             }
@@ -363,14 +477,18 @@ final class SpikeViewModel: ObservableObject {
     }
 
     func unloadModel() {
+        let target = selectedBackend
         Task { [weak self] in
             guard let self else { return }
-            await self.asrEngine.unloadModel()
-            self.modelState = .idle
-            self.modelProgress = 0
-            self.modelStatusText = "언로드됨"
-            self.currentPhase = "unloaded"
-            self.currentStatusLabel = "로딩전"
+            await self.asrEngine.unloadModel(backend: target)
+            self.backendStates[target] = .idle
+            if self.selectedBackend == target {
+                self.modelState = .idle
+                self.modelProgress = 0
+                self.modelStatusText = "언로드됨"
+                self.currentPhase = "unloaded"
+                self.currentStatusLabel = "로딩전"
+            }
             self.refreshStats()
             self.pushLiveActivity(force: true)
         }
@@ -407,6 +525,7 @@ final class SpikeViewModel: ObservableObject {
         isBenchmarking = true
         lastBenchmarkText = "실행 중..."
         let lang = selectedLanguage == "Auto" ? nil : selectedLanguage
+        let backend = selectedBackend
         activeLanguageLabel = selectedLanguage
         currentPhase = "processing"
         currentStatusLabel = "처리중"
@@ -416,7 +535,7 @@ final class SpikeViewModel: ObservableObject {
             defer { self.isBenchmarking = false }
             do {
                 let stateName = NetworkUtils.appStateName()
-                var result = try await self.asrEngine.runBenchmark(language: lang, appState: stateName)
+                var result = try await self.asrEngine.runBenchmark(language: lang, backend: backend, appState: stateName)
                 if self.targetLanguage != "Off",
                    let normalizedTarget = AppleTranslationService.normalizeLanguageIdentifier(self.targetLanguage) {
                     do {
@@ -444,13 +563,13 @@ final class SpikeViewModel: ObservableObject {
                 }
                 if let translated = result.translatedText {
                     self.lastBenchmarkText = String(
-                        format: "[%@] ASR %dms (%.2fs, %.2fx) · 번역 %dms\n원문: %@\n번역: %@",
-                        result.source, result.asrMs, result.audioSec, result.rtfx, result.translateMs ?? 0, result.text, translated
+                        format: "[%@ · %@] ASR %dms (%.2fs, %.2fx) · 번역 %dms\n원문: %@\n번역: %@",
+                        result.engine, result.source, result.asrMs, result.audioSec, result.rtfx, result.translateMs ?? 0, result.text, translated
                     )
                 } else {
                     var msg = String(
-                        format: "[%@] %dms (%.2fs, %.2fx)\n%@",
-                        result.source, result.asrMs, result.audioSec, result.rtfx, result.text
+                        format: "[%@ · %@] %dms (%.2fs, %.2fx)\n%@",
+                        result.engine, result.source, result.asrMs, result.audioSec, result.rtfx, result.text
                     )
                     if let trErr = result.translationError {
                         msg += "\n(번역 실패: \(trErr))"
@@ -768,9 +887,23 @@ private struct ModelSectionView: View {
     @ObservedObject var recorder: AudioRecorderHelper
 
     var body: some View {
-        Section("Qwen3-ASR 0.6B CoreML (ANE + CPU)") {
+        Section("음성 인식 엔진 (3종 선택)") {
+            Picker("엔진", selection: Binding(
+                get: { vm.selectedBackend },
+                set: { vm.selectBackend($0) }
+            )) {
+                ForEach(ASRBackend.allCases) { backend in
+                    Text(backend.displayName).tag(backend)
+                }
+            }
+            .pickerStyle(.segmented)
+
+            Text(vm.selectedBackend.shortSubtitle)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
             LabeledContent("여유 메모리 / 발열", value: "\(vm.availableMemoryMB) MB / \(vm.thermalState)")
-            LabeledContent("모델 상태", value: vm.modelStatusText)
+            LabeledContent("엔진 상태", value: vm.modelStatusText)
 
             if case .loading = vm.modelState {
                 ProgressView(value: vm.modelProgress)
@@ -778,12 +911,12 @@ private struct ModelSectionView: View {
 
             HStack(spacing: 12) {
                 if case .ready = vm.modelState {
-                    Button("모델 언로드", role: .destructive) {
+                    Button("엔진 언로드", role: .destructive) {
                         vm.unloadModel()
                     }
                     .buttonStyle(.bordered)
                 } else {
-                    Button("모델 로드") {
+                    Button("\(vm.selectedBackend.displayName) 준비") {
                         vm.loadModel()
                     }
                     .buttonStyle(.borderedProminent)

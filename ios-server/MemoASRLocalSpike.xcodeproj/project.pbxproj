@@ -20,6 +20,9 @@
 		C00000000000000000000012 /* LiveActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000012 /* LiveActivityAttributes.swift */; };
 		C00000000000000000000013 /* LiveActivityManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000013 /* LiveActivityManager.swift */; };
 		C00000000000000000000017 /* AppleTranslationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000017 /* AppleTranslationService.swift */; };
+		C00000000000000000000018 /* RealtimeStreamManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000018 /* RealtimeStreamManager.swift */; };
+		C00000000000000000000019 /* SenseVoiceCoreMLRunner.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000019 /* SenseVoiceCoreMLRunner.swift */; };
+		C00000000000000000000020 /* AppleSpeechRunner.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000020 /* AppleSpeechRunner.swift */; };
 		D00000000000000000000001 /* LiveActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000012 /* LiveActivityAttributes.swift */; };
 		D00000000000000000000002 /* MemoASRLocalSpikeWidgetBundle.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000014 /* MemoASRLocalSpikeWidgetBundle.swift */; };
 		D00000000000000000000003 /* MemoASRLiveActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000015 /* MemoASRLiveActivity.swift */; };
@@ -70,6 +73,9 @@
 		B00000000000000000000015 /* MemoASRLiveActivity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemoASRLiveActivity.swift; sourceTree = "<group>"; };
 		B00000000000000000000016 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		B00000000000000000000017 /* AppleTranslationService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleTranslationService.swift; sourceTree = "<group>"; };
+		B00000000000000000000018 /* RealtimeStreamManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RealtimeStreamManager.swift; sourceTree = "<group>"; };
+		B00000000000000000000019 /* SenseVoiceCoreMLRunner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SenseVoiceCoreMLRunner.swift; sourceTree = "<group>"; };
+		B00000000000000000000020 /* AppleSpeechRunner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleSpeechRunner.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -115,6 +121,9 @@
 				B00000000000000000000012 /* LiveActivityAttributes.swift */,
 				B00000000000000000000013 /* LiveActivityManager.swift */,
 				B00000000000000000000017 /* AppleTranslationService.swift */,
+				B00000000000000000000018 /* RealtimeStreamManager.swift */,
+				B00000000000000000000019 /* SenseVoiceCoreMLRunner.swift */,
+				B00000000000000000000020 /* AppleSpeechRunner.swift */,
 				B00000000000000000000008 /* Info.plist */,
 			);
 			path = MemoASRLocalSpike;
@@ -251,6 +260,9 @@
 				C00000000000000000000012 /* LiveActivityAttributes.swift in Sources */,
 				C00000000000000000000013 /* LiveActivityManager.swift in Sources */,
 				C00000000000000000000017 /* AppleTranslationService.swift in Sources */,
+				C00000000000000000000018 /* RealtimeStreamManager.swift in Sources */,
+				C00000000000000000000019 /* SenseVoiceCoreMLRunner.swift in Sources */,
+				C00000000000000000000020 /* AppleSpeechRunner.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

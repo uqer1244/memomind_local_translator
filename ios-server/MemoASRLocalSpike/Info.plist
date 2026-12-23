@@ -45,6 +45,8 @@
 	<string>앱이 백그라운드에 있을 때도 CoreML 음성 인식 로컬 서버를 유지하기 위해 '항상' 위치 권한이 필요합니다.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>테스트용 음성 샘플을 녹음해 로컬 CoreML 추론 벤치마크에 사용합니다.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>안경 및 로컬 테스트 음성을 Apple 온디바이스 음성 인식으로 변환하기 위해 권한이 필요합니다.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>로컬 네트워크 및 Tailscale을 통해 로컬 ASR 테스트 서버에 접속하기 위해 필요합니다.</string>
 	<key>NSAppTransportSecurity</key>

@@ -21,6 +21,8 @@ struct HealthResponse: Codable, Sendable {
     let bgLocationActive: Bool
     let locationAuth: String
     let modelState: String
+    let activeEngine: String
+    let engineStates: [String: String]
     let availableMemoryMB: Int
     let thermalState: String
     let localIPs: [LocalAddressInfo]
@@ -32,6 +34,17 @@ struct TranslateRequestBody: Decodable {
     let text: String
     let source: String?
     let target: String?
+}
+
+struct EngineSelectRequest: Decodable {
+    let engine: String
+    let load: Bool?
+}
+
+struct EngineSelectResponse: Codable, Sendable {
+    let ok: Bool
+    let activeEngine: String
+    let engineStates: [String: String]
 }
 
 struct ErrorResponse: Codable, Sendable {
@@ -51,6 +64,7 @@ struct SnapshotProvider: Sendable {
     let onInferenceStart: @MainActor @Sendable (_ endpoint: String, _ language: String?) -> Void
     let onInferenceFinish: @MainActor @Sendable (_ result: ASRRunResult?, _ error: String?) -> Void
     let onRemotePhase: @MainActor @Sendable (_ phase: String, _ label: String) -> Void
+    let onEngineSelect: @MainActor @Sendable (_ backend: ASRBackend, _ shouldLoad: Bool) -> Void
 }
 
 final class LocalHTTPServer: @unchecked Sendable {
@@ -60,6 +74,7 @@ final class LocalHTTPServer: @unchecked Sendable {
     private let port: UInt16
     private let asrEngine: ASREngine
     private let translationService: AppleTranslationService
+    private let streamManager: RealtimeStreamManager
     private let snapshotProvider: SnapshotProvider
     private let queue = DispatchQueue(label: "com.memolocal.httpserver")
     private var listener: NWListener?
@@ -69,12 +84,14 @@ final class LocalHTTPServer: @unchecked Sendable {
         port: UInt16 = defaultPort,
         asrEngine: ASREngine,
         translationService: AppleTranslationService,
+        streamManager: RealtimeStreamManager,
         snapshotProvider: SnapshotProvider,
         onStateChange: @escaping @MainActor @Sendable (Bool, String?) -> Void
     ) {
         self.port = port
         self.asrEngine = asrEngine
         self.translationService = translationService
+        self.streamManager = streamManager
         self.snapshotProvider = snapshotProvider
         self.onStateChange = onStateChange
     }
@@ -279,6 +296,8 @@ final class LocalHTTPServer: @unchecked Sendable {
         switch (request.method, request.path) {
         case ("GET", "/health"):
             let modelState = await asrEngine.currentState()
+            let activeEngine = await asrEngine.currentBackend()
+            let engineStates = await asrEngine.allStateSummaries()
             let hasSample = await asrEngine.hasRecordedSample()
             let installedPacks = await translationService.installedPackIds()
             let response = HealthResponse(
@@ -290,6 +309,8 @@ final class LocalHTTPServer: @unchecked Sendable {
                 bgLocationActive: snap.bgLocationActive,
                 locationAuth: snap.locationAuth,
                 modelState: modelState.summary,
+                activeEngine: activeEngine.rawValue,
+                engineStates: engineStates,
                 availableMemoryMB: NetworkUtils.availableMemoryMB(),
                 thermalState: NetworkUtils.thermalStateName(),
                 localIPs: NetworkUtils.localIPv4Addresses(),
@@ -390,12 +411,30 @@ final class LocalHTTPServer: @unchecked Sendable {
                 ))
             }
 
+        case ("POST", "/engine"):
+            let jsonReq = try? JSONDecoder().decode(EngineSelectRequest.self, from: request.body)
+            let rawEngine = jsonReq?.engine ?? request.query["engine"]
+            guard let backend = ASRBackend.parse(rawEngine) else {
+                sendJSON(status: 400, statusText: "Bad Request",
+                         payload: ErrorResponse(ok: false, error: "invalid_engine"), on: connection)
+                return
+            }
+            let loadFlag = request.query["load"]?.lowercased()
+            let shouldLoad = jsonReq?.load ?? (loadFlag == "1" || loadFlag == "true")
+            await asrEngine.selectBackend(backend)
+            await snapshotProvider.onEngineSelect(backend, shouldLoad)
+            let states = await asrEngine.allStateSummaries()
+            sendJSON(status: 200, statusText: "OK",
+                     payload: EngineSelectResponse(ok: true, activeEngine: backend.rawValue, engineStates: states),
+                     on: connection)
+
         case ("POST", "/benchmark"):
             let lang = request.query["lang"]
             let target = request.query["target"]
+            let backend = ASRBackend.parse(request.query["engine"])
             await snapshotProvider.onInferenceStart(request.path, lang)
             do {
-                var result = try await asrEngine.runBenchmark(language: lang, appState: snap.appState)
+                var result = try await asrEngine.runBenchmark(language: lang, backend: backend, appState: snap.appState)
                 if let target, let normalizedTarget = AppleTranslationService.normalizeLanguageIdentifier(target) {
                     do {
                         let tr = try await translationService.translate(
@@ -458,9 +497,10 @@ final class LocalHTTPServer: @unchecked Sendable {
             }
             let lang = request.query["lang"]
             let target = request.query["target"]
+            let backend = ASRBackend.parse(request.query["engine"])
             await snapshotProvider.onInferenceStart(request.path, lang)
             do {
-                var result = try await asrEngine.transcribeAudioData(request.body, language: lang, appState: snap.appState)
+                var result = try await asrEngine.transcribeAudioData(request.body, language: lang, backend: backend, appState: snap.appState)
                 if let target, let normalizedTarget = AppleTranslationService.normalizeLanguageIdentifier(target) {
                     do {
                         let tr = try await translationService.translate(
@@ -510,6 +550,99 @@ final class LocalHTTPServer: @unchecked Sendable {
                 sendJSON(status: 500, statusText: "Internal Server Error", payload: err, on: connection)
                 await snapshotProvider.onInferenceFinish(nil, error.localizedDescription)
             }
+
+        case ("POST", "/stream/start"):
+            let req = try? JSONDecoder().decode(StreamStartRequest.self, from: request.body)
+            let lang = req?.lang ?? request.query["lang"]
+            let target = req?.target ?? request.query["target"]
+            let profile = StreamProfile.parse(req?.profile ?? request.query["profile"])
+            let interimRaw = request.query["interim"]?.lowercased()
+            let interimEnabled = req?.interimEnabled ?? (interimRaw != "0" && interimRaw != "false")
+            let backend = ASRBackend.parse(req?.engine ?? request.query["engine"])
+            do {
+                let res = try await streamManager.startSession(
+                    lang: lang,
+                    target: target,
+                    profile: profile,
+                    interimEnabled: interimEnabled,
+                    backend: backend
+                )
+                sendJSON(status: 200, statusText: "OK", payload: res, on: connection)
+                await snapshotProvider.onLog(ServerLogEntry(
+                    timestamp: Date(),
+                    method: request.method,
+                    path: request.path,
+                    status: 200,
+                    appState: snap.appState,
+                    elapsedMs: Int(((CFAbsoluteTimeGetCurrent() - reqStart) * 1000).rounded()),
+                    summary: "engine=\(res.engine) session=\(res.sessionId.prefix(8)) profile=\(res.profile)"
+                ))
+            } catch RealtimeStreamError.modelNotLoaded {
+                sendJSON(status: 503, statusText: "Service Unavailable",
+                         payload: ErrorResponse(ok: false, error: "model_not_loaded"), on: connection)
+            } catch {
+                sendJSON(status: 500, statusText: "Internal Server Error",
+                         payload: ErrorResponse(ok: false, error: error.localizedDescription), on: connection)
+            }
+
+        case ("POST", "/stream/chunk"):
+            guard let sessionId = request.query["sessionId"], !sessionId.isEmpty else {
+                sendJSON(status: 400, statusText: "Bad Request",
+                         payload: ErrorResponse(ok: false, error: "missing_session_id"), on: connection)
+                return
+            }
+            do {
+                let res = try await streamManager.ingestChunk(
+                    sessionId: sessionId,
+                    data: request.body,
+                    appState: snap.appState
+                )
+                sendJSON(status: 200, statusText: "OK", payload: res, on: connection)
+            } catch RealtimeStreamError.sessionNotFound {
+                sendJSON(status: 404, statusText: "Not Found",
+                         payload: ErrorResponse(ok: false, error: "session_not_found"), on: connection)
+            } catch ASREngineError.invalidAudioData(let reason) {
+                sendJSON(status: 400, statusText: "Bad Request",
+                         payload: ErrorResponse(ok: false, error: reason), on: connection)
+            } catch {
+                sendJSON(status: 500, statusText: "Internal Server Error",
+                         payload: ErrorResponse(ok: false, error: error.localizedDescription), on: connection)
+            }
+
+        case ("POST", "/stream/stop"):
+            guard let sessionId = request.query["sessionId"], !sessionId.isEmpty else {
+                sendJSON(status: 400, statusText: "Bad Request",
+                         payload: ErrorResponse(ok: false, error: "missing_session_id"), on: connection)
+                return
+            }
+            do {
+                let res = try await streamManager.stopSession(sessionId: sessionId, appState: snap.appState)
+                sendJSON(status: 200, statusText: "OK", payload: res, on: connection)
+                await snapshotProvider.onLog(ServerLogEntry(
+                    timestamp: Date(),
+                    method: request.method,
+                    path: request.path,
+                    status: 200,
+                    appState: snap.appState,
+                    elapsedMs: Int(((CFAbsoluteTimeGetCurrent() - reqStart) * 1000).rounded()),
+                    summary: "stop session=\(sessionId.prefix(8)) finals=\(res.events.count)"
+                ))
+            } catch RealtimeStreamError.sessionNotFound {
+                sendJSON(status: 404, statusText: "Not Found",
+                         payload: ErrorResponse(ok: false, error: "session_not_found"), on: connection)
+            } catch {
+                sendJSON(status: 500, statusText: "Internal Server Error",
+                         payload: ErrorResponse(ok: false, error: error.localizedDescription), on: connection)
+            }
+
+        case ("POST", "/stream/cancel"):
+            guard let sessionId = request.query["sessionId"], !sessionId.isEmpty else {
+                sendJSON(status: 400, statusText: "Bad Request",
+                         payload: ErrorResponse(ok: false, error: "missing_session_id"), on: connection)
+                return
+            }
+            _ = await streamManager.cancelSession(sessionId: sessionId)
+            sendJSON(status: 200, statusText: "OK", payload: ["ok": true], on: connection)
 
         default:
             let err = ErrorResponse(ok: false, error: "not_found")

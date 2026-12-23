@@ -2,8 +2,46 @@ import Foundation
 import CoreML
 import AVFoundation
 
+enum ASRBackend: String, Codable, Sendable, CaseIterable, Identifiable {
+    case qwen
+    case sensevoice
+    case apple
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .qwen: return "Qwen3"
+        case .sensevoice: return "SenseVoice"
+        case .apple: return "Apple STT"
+        }
+    }
+
+    var shortSubtitle: String {
+        switch self {
+        case .qwen: return "Qwen3-ASR 0.6B · 다국어 10종+ (자동 감지)"
+        case .sensevoice: return "SenseVoiceSmall INT8 · ANE 초고속 (~235MB, 한/영/일/중)"
+        case .apple: return "Apple Speech (iOS 26) · RAM +0MB (언어 지정)"
+        }
+    }
+
+    static func parse(_ raw: String?) -> ASRBackend? {
+        guard let raw = raw?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+              !raw.isEmpty, raw != "auto", raw != "default" else {
+            return nil
+        }
+        switch raw {
+        case "qwen", "qwen3", "qwen3-asr": return .qwen
+        case "sensevoice", "sense", "sv": return .sensevoice
+        case "apple", "speech", "applestt", "speechanalyzer": return .apple
+        default: return nil
+        }
+    }
+}
+
 struct ASRRunResult: Codable, Sendable {
     let ok: Bool
+    let engine: String
     let text: String
     let elapsedMs: Int
     let asrMs: Int
@@ -29,6 +67,7 @@ struct ASRRunResult: Codable, Sendable {
     ) -> ASRRunResult {
         ASRRunResult(
             ok: ok,
+            engine: engine,
             text: text,
             elapsedMs: asrMs + (translateMs ?? 0),
             asrMs: asrMs,
@@ -83,13 +122,40 @@ enum ASREngineError: LocalizedError {
 }
 
 actor ASREngine {
-    private var model: Qwen3CoreMLRunner?
-    private var state: ASRModelState = .idle
+    private var activeBackend: ASRBackend = .sensevoice
+    private var qwenModel: Qwen3CoreMLRunner?
+    private var senseVoiceModel: SenseVoiceCoreMLRunner?
+    private var appleRunner: AppleSpeechRunner?
+    private var states: [ASRBackend: ASRModelState] = [
+        .qwen: .idle,
+        .sensevoice: .idle,
+        .apple: .idle,
+    ]
     private var savedTestSamples: [Float]?
     private var savedTestDurationSec: Double = 0
 
+    func currentBackend() -> ASRBackend {
+        activeBackend
+    }
+
     func currentState() -> ASRModelState {
-        state
+        states[activeBackend] ?? .idle
+    }
+
+    func state(for backend: ASRBackend) -> ASRModelState {
+        states[backend] ?? .idle
+    }
+
+    func allStateSummaries() -> [String: String] {
+        var out: [String: String] = [:]
+        for b in ASRBackend.allCases {
+            out[b.rawValue] = (states[b] ?? .idle).summary
+        }
+        return out
+    }
+
+    func selectBackend(_ backend: ASRBackend) {
+        activeBackend = backend
     }
 
     func hasRecordedSample() -> Bool {
@@ -100,33 +166,78 @@ actor ASREngine {
         savedTestDurationSec
     }
 
-    func loadModel(progress: @escaping @Sendable (Double, String) -> Void) async throws {
-        if case .loading = state {
+    func loadModel(
+        backend: ASRBackend? = nil,
+        progress: @escaping @Sendable (Double, String) -> Void
+    ) async throws {
+        let target = backend ?? activeBackend
+        if case .loading = states[target] ?? .idle {
             throw ASREngineError.alreadyLoading
         }
-        state = .loading(progress: 0.0, status: "초기화 중...")
+        states[target] = .loading(progress: 0.0, status: "초기화 중...")
         progress(0.0, "초기화 중...")
 
         do {
-            // Explicitly pin encoder & decoder to .cpuAndNeuralEngine and embedding to .cpuOnly.
-            // Never use .all on iOS because Metal GPU commands crash when running in background.
-            let loaded = try await Qwen3CoreMLRunner.load { pct, msg in
-                progress(pct, msg)
+            switch target {
+            case .qwen:
+                // Free other CoreML model to keep background Jetsam headroom high.
+                senseVoiceModel = nil
+                if case .ready = states[.sensevoice] ?? .idle {
+                    states[.sensevoice] = .idle
+                }
+                let loaded = try await Qwen3CoreMLRunner.load { pct, msg in
+                    progress(pct, msg)
+                }
+                qwenModel = loaded
+                states[.qwen] = .ready
+                activeBackend = .qwen
+                progress(1.0, "준비 완료 (Qwen3 ANE + CPU)")
+
+            case .sensevoice:
+                qwenModel = nil
+                if case .ready = states[.qwen] ?? .idle {
+                    states[.qwen] = .idle
+                }
+                let loaded = try await SenseVoiceCoreMLRunner.load { pct, msg in
+                    progress(pct, msg)
+                }
+                senseVoiceModel = loaded
+                states[.sensevoice] = .ready
+                activeBackend = .sensevoice
+                progress(1.0, "준비 완료 (SenseVoice INT8 ANE)")
+
+            case .apple:
+                let runner = appleRunner ?? AppleSpeechRunner()
+                appleRunner = runner
+                try await runner.prepare { pct, msg in
+                    progress(pct, msg)
+                }
+                states[.apple] = .ready
+                activeBackend = .apple
             }
-            self.model = loaded
-            self.state = .ready
-            progress(1.0, "준비 완료 (ANE + CPU)")
         } catch {
             let msg = error.localizedDescription
-            self.model = nil
-            self.state = .failed(msg)
+            switch target {
+            case .qwen: qwenModel = nil
+            case .sensevoice: senseVoiceModel = nil
+            case .apple: break
+            }
+            states[target] = .failed(msg)
             throw error
         }
     }
 
-    func unloadModel() {
-        model = nil
-        state = .idle
+    func unloadModel(backend: ASRBackend? = nil) {
+        let target = backend ?? activeBackend
+        switch target {
+        case .qwen:
+            qwenModel = nil
+        case .sensevoice:
+            senseVoiceModel = nil
+        case .apple:
+            appleRunner = nil
+        }
+        states[target] = .idle
     }
 
     func setTestAudio(wavURL: URL) throws -> Double {
@@ -138,13 +249,15 @@ actor ASREngine {
         return duration
     }
 
-    func transcribeAudioData(_ data: Data, language: String?, appState: String) throws -> ASRRunResult {
-        guard let model else {
-            throw ASREngineError.modelNotLoaded
-        }
+    func transcribeAudioData(
+        _ data: Data,
+        language: String?,
+        backend: ASRBackend? = nil,
+        appState: String
+    ) async throws -> ASRRunResult {
         let samples = try Self.decodeAudioTo16kMonoFloat(data)
-        return try runInference(
-            model: model,
+        return try await runInference(
+            backend: backend ?? activeBackend,
             samples: samples,
             language: language,
             appState: appState,
@@ -152,17 +265,36 @@ actor ASREngine {
         )
     }
 
-    func runBenchmark(language: String?, appState: String) throws -> ASRRunResult {
-        guard let model else {
-            throw ASREngineError.modelNotLoaded
+    func transcribeSamples(
+        _ samples: [Float],
+        language: String?,
+        backend: ASRBackend? = nil,
+        appState: String,
+        source: String = "stream"
+    ) async throws -> ASRRunResult {
+        guard !samples.isEmpty else {
+            throw ASREngineError.invalidAudioData("빈 PCM 샘플")
         }
+        return try await runInference(
+            backend: backend ?? activeBackend,
+            samples: samples,
+            language: language,
+            appState: appState,
+            source: source
+        )
+    }
+
+    func runBenchmark(
+        language: String?,
+        backend: ASRBackend? = nil,
+        appState: String
+    ) async throws -> ASRRunResult {
         let samples: [Float]
         let source: String
         if let saved = savedTestSamples, !saved.isEmpty {
             samples = saved
             source = "recorded"
         } else {
-            // 2.0s 16kHz low-amplitude synthetic 440Hz tone fallback.
             let sampleCount = 32000
             let sr = 16000.0
             let freq = 440.0
@@ -175,8 +307,8 @@ actor ASREngine {
             source = "synthetic_2s_tone"
         }
 
-        return try runInference(
-            model: model,
+        return try await runInference(
+            backend: backend ?? activeBackend,
             samples: samples,
             language: language,
             appState: appState,
@@ -185,30 +317,58 @@ actor ASREngine {
     }
 
     private func runInference(
-        model: Qwen3CoreMLRunner,
+        backend: ASRBackend,
         samples: [Float],
         language: String?,
         appState: String,
         source: String
-    ) throws -> ASRRunResult {
+    ) async throws -> ASRRunResult {
         let normalizedLang = (language?.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap {
             $0.isEmpty || $0.lowercased() == "auto" ? nil : $0
         }
         let audioSec = Double(samples.count) / 16000.0
         let start = CFAbsoluteTimeGetCurrent()
-        // Pure CoreML ANE+CPU runner — zero MLX/Metal GPU calls, safe in iOS background.
-        let text = try model.transcribe(
-            audio: samples,
-            sampleRate: 16000,
-            language: normalizedLang,
-            maxTokens: 256
-        )
+
+        let text: String
+        let detectedLang: String?
+
+        switch backend {
+        case .qwen:
+            guard let model = qwenModel else {
+                throw ASREngineError.modelNotLoaded
+            }
+            text = try model.transcribe(
+                audio: samples,
+                sampleRate: 16000,
+                language: normalizedLang,
+                maxTokens: 256
+            )
+            detectedLang = normalizedLang
+
+        case .sensevoice:
+            guard let model = senseVoiceModel else {
+                throw ASREngineError.modelNotLoaded
+            }
+            let out = try model.transcribe(audio: samples, language: normalizedLang)
+            text = out.text
+            detectedLang = out.detectedLanguage ?? normalizedLang
+
+        case .apple:
+            guard let runner = appleRunner, case .ready = states[.apple] ?? .idle else {
+                throw ASREngineError.modelNotLoaded
+            }
+            let out = try await runner.transcribe(audio: samples, language: normalizedLang)
+            text = out.text
+            detectedLang = out.detectedLanguage ?? normalizedLang
+        }
+
         let elapsedSec = CFAbsoluteTimeGetCurrent() - start
         let asrMs = Int((elapsedSec * 1000.0).rounded())
         let rtfx = audioSec / max(elapsedSec, 0.001)
 
         return ASRRunResult(
             ok: true,
+            engine: backend.rawValue,
             text: text,
             elapsedMs: asrMs,
             asrMs: asrMs,
@@ -218,7 +378,7 @@ actor ASREngine {
             translationError: nil,
             audioSec: (audioSec * 100).rounded() / 100,
             rtfx: (rtfx * 100).rounded() / 100,
-            language: normalizedLang,
+            language: detectedLang,
             appState: appState,
             availableMemoryMB: NetworkUtils.availableMemoryMB(),
             thermalState: NetworkUtils.thermalStateName(),
