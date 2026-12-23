@@ -136,6 +136,20 @@ final class SpikeViewModel: ObservableObject {
                     self.loadModel()
                 }
             },
+            onLanguageSync: { [weak self] source, target in
+                guard let self else { return }
+                let canonicalSource = self.canonicalLanguageName(source, isTarget: false)
+                let canonicalTarget = self.canonicalLanguageName(target, isTarget: true)
+                self.selectedLanguage = canonicalSource
+                self.targetLanguage = canonicalTarget
+                self.activeLanguageLabel = canonicalSource
+                let src = self.shortLangCode(canonicalSource)
+                let dst = self.shortLangCode(canonicalTarget)
+                self.liveLangPair = (!dst.isEmpty && dst != src)
+                    ? "\(src.isEmpty ? "AUTO" : src)→\(dst)"
+                    : (src.isEmpty ? "AUTO" : src)
+                self.pushLiveActivity(force: true)
+            },
             getLogs: { [weak self] in
                 guard let self else {
                     return LogsResponse(ok: false, activeEngine: "unknown", appState: "unknown", requestCount: 0, recentCaptions: [], logs: [])
@@ -292,6 +306,24 @@ final class SpikeViewModel: ObservableObject {
             liveInterimTranslated: liveInterimTranslated,
             liveLangPair: liveLangPair
         )
+    }
+
+    private func canonicalLanguageName(_ raw: String?, isTarget: Bool) -> String {
+        guard let raw else { return isTarget ? "Off" : "Auto" }
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return isTarget ? "Off" : "Auto" }
+        switch trimmed.replacingOccurrences(of: "_", with: "-").lowercased() {
+        case "auto": return isTarget ? "Off" : "Auto"
+        case "off", "none": return isTarget ? "Off" : "Auto"
+        case "korean", "ko", "ko-kr": return "Korean"
+        case "english", "en", "en-us", "en-gb": return "English"
+        case "japanese", "ja", "ja-jp": return "Japanese"
+        case "chinese", "zh", "zh-cn", "zh-hans", "zh-tw", "zh-hant": return "Chinese"
+        case "spanish", "es": return "Spanish"
+        case "french", "fr": return "French"
+        case "german", "de": return "German"
+        default: return trimmed
+        }
     }
 
     private func shortLangCode(_ raw: String?) -> String {
@@ -1327,17 +1359,18 @@ struct ContentView: View {
                 }())
             }
 
-            Picker("원본 언어", selection: $vm.selectedLanguage) {
-                ForEach(SpikeViewModel.languageOptions, id: \.self) { lang in
-                    Text(lang).tag(lang)
-                }
+            LabeledContent("활성 언어") {
+                Text(resolvedMonitorLangPair.isEmpty ? "MemoMind 앱 연동" : resolvedMonitorLangPair)
+                    .font(.caption.weight(.semibold))
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(Color.accentColor.opacity(0.14), in: Capsule())
+                    .foregroundStyle(Color.accentColor)
             }
 
-            Picker("번역 언어", selection: $vm.targetLanguage) {
-                ForEach(SpikeViewModel.targetLanguageOptions, id: \.self) { lang in
-                    Text(lang).tag(lang)
-                }
-            }
+            Text("듣기·번역 언어는 MemoMind 앱에서 변경하면 자동 반영됩니다.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
 
             DisclosureGroup("오프라인 언어팩 (\(installedCount)/\(totalCount) 설치됨)", isExpanded: $showLanguagePacks) {
                 if vm.packStatuses.isEmpty {
@@ -1380,6 +1413,18 @@ struct ContentView: View {
 
             DisclosureGroup("음성·번역 진단 테스트", isExpanded: $showDiagnostics) {
                 VStack(alignment: .leading, spacing: 10) {
+                    Picker("테스트 원본 언어", selection: $vm.selectedLanguage) {
+                        ForEach(SpikeViewModel.languageOptions, id: \.self) { lang in
+                            Text(lang).tag(lang)
+                        }
+                    }
+
+                    Picker("테스트 번역 언어", selection: $vm.targetLanguage) {
+                        ForEach(SpikeViewModel.targetLanguageOptions, id: \.self) { lang in
+                            Text(lang).tag(lang)
+                        }
+                    }
+
                     Button {
                         vm.toggleRecordSample()
                     } label: {

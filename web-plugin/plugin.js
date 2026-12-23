@@ -501,6 +501,21 @@ async function notifyServerPhase(phase, label) {
   }
 }
 
+async function syncLanguageToServer() {
+  try {
+    await fetch(`${getServerUrl()}/language`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        lang: ui.sourceLang.value,
+        target: ui.targetLang.value,
+      }),
+    });
+  } catch {
+    // Non-blocking sync; older servers without /language ignore safely.
+  }
+}
+
 async function checkHealth() {
   const url = `${getServerUrl()}/health`;
   ui.serverStatus.textContent = '확인 중';
@@ -521,6 +536,7 @@ async function checkHealth() {
     } else {
       setNotice(`로컬 서버 연결 완료 (${url}) · 준비됨`);
     }
+    void syncLanguageToServer();
     return data;
   } catch (error) {
     state.serverReachable = false;
@@ -628,6 +644,7 @@ function toggleReplyMode() {
   }
 
   void saveSettings();
+  void syncLanguageToServer();
   if (state.activeCapture) {
     setNotice(`언어 방향 변경됨 (${buildLangPair()}) · 다음 듣기 시작부터 적용됩니다.`);
   }
@@ -1267,6 +1284,9 @@ for (const input of [
 ]) {
   input.addEventListener('change', () => {
     void saveSettings();
+    if (input === ui.sourceLang || input === ui.targetLang) {
+      void syncLanguageToServer();
+    }
     void renderHud();
   });
 }

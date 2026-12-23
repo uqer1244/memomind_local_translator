@@ -8,7 +8,7 @@ MemoMind One 스마트 안경용 온디바이스 다국어 음성 인식(ASR) �
 
 ```text
 안경 마이크 (Opus 16kHz)
-  → MemoMind iOS 앱 (Web 플러그인 local-translator v0.2.6)
+  → MemoMind iOS 앱 (Web 플러그인 local-translator v0.2.7)
   → http://127.0.0.1:18649 (MemoLocal / MemoASRLocalSpike)
   → STT 3종 선택 (Apple STT / SenseVoiceSmall INT8 / Qwen3-ASR 0.6B)
   → Apple Translation (오프라인 데몬, 완료·진행 중 Task 캐시 공유)
@@ -33,7 +33,7 @@ MemoMind One 스마트 안경용 온디바이스 다국어 음성 인식(ASR) �
 - `SenseVoiceSmall INT8` 및 `Qwen3-ASR 0.6B`: MLX와 Metal GPU 명령이 iOS 백그라운드에서 실행되지 않아(`BackgroundExecutionNotPermitted`) CoreML 모델은 `.cpuAndNeuralEngine`, 전처리·임베딩은 `.cpuOnly`로 고정
 - 오프라인 번역: iOS 26 이상 `TranslationSession(installedSource:target:)`으로 시스템 데몬에서 처리해 앱 RAM 추가 점유 없이 실행 (모니터링 대상 언어쌍 10종: `en`, `ja`, `zh-Hans`, `es`, `fr`, `de`, `it`, `pt`, `ru`, `ar` → `ko`)
 - 입력 오디오 포맷: WAV(`RIFF`), PCM16 LE, `GMOP` 프레이밍 16kHz 모노 Opus(`"GMOP"` 4바이트 매직 + `[u16be 길이 + 패킷]` 반복, CoreAudio `AVAudioConverter(kAudioFormatOpus)` 디코딩)
-- 3탭 앱 UI: `서버`(2×2 상태·토글 타일, 확정/LIVE 구분 자막 모니터, 접이식 언어팩·진단 테스트, 로그 필터), `번역 기록`(검색·언어쌍 칩·날짜 그룹·Markdown 내보내기), `여행 지도`(`MapKit` 이중 스트로크 경로·50m 스팟 클러스터링·전체 화면 보기·GPX 1.1 내보내기)
+- 3탭 앱 UI: `서버`(2×2 상태·토글 타일, 확정/LIVE 구분 자막 모니터, 읽기 전용 `활성 언어` 연동 배지, 접이식 언어팩·진단 테스트 및 진단용 언어 선택, 로그 필터), `번역 기록`(검색·언어쌍 칩·날짜 그룹·Markdown 내보내기), `여행 지도`(`MapKit` 이중 스트로크 경로·50m 스팟 클러스터링·전체 화면 보기·GPX 1.1 내보내기)
 - Dynamic Island 및 잠금화면 Live Activity: Apple HIG 기준 적응형 투명 카드, 시맨틱 상태 색상, AOD(`isLuminanceReduced`) 대응, Expanded 좌상단 2줄 헤더(`상태` + `GPS`/경고 배지)로 긴 자막 시 하단 잘림 방지, Xcode `#Preview` 4종 포함
 - 시뮬레이터 전용(`#if targetEnvironment(simulator)`) 데모 로더 및 `-ui-demo` / `-ui-demo-phase` / `-ui-tab` 런치 인자 지원 (실기기 빌드 미포함)
 
@@ -78,6 +78,7 @@ MemoMind One 스마트 안경용 온디바이스 다국어 음성 인식(ASR) �
 | `GET /health` | 서버·앱 상태, GPS 활성 여부, 모델 상태, 활성 엔진 및 엔진별 상태, 여유 RAM, 발열, 로컬 IP, 설치된 번역팩 목록 반환 |
 | `GET /logs` | 최근 서버 요청 로그 및 최근 확정 자막(`recentCaptions`) 반환 |
 | `POST /engine` | 활성 STT 엔진 전환 (`engine`: `apple` / `sensevoice` / `qwen`, 선택적 `load`: `true`) |
+| `POST /language` | MemoMind 앱의 듣기·번역 언어 설정 수신 (`lang`, `target`) 및 앱 UI·Live Activity 즉시 반영 |
 | `POST /status?phase=...&label=...` | 외부 플러그인에서 Dynamic Island 상태 동기화 (`recording`, `processing`, `loading`, `ready`, `error`) |
 | `POST /transcribe?lang=...&target=...&engine=...` | WAV / PCM16 / `GMOP` Opus 바이너리 수신 후 ASR 및 선택적 번역 실행 |
 | `POST /benchmark?lang=...&target=...&engine=...` | 앱에 저장된 샘플 오디오로 ASR 및 번역 벤치마크 실행 |

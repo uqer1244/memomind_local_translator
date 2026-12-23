@@ -47,6 +47,17 @@ struct EngineSelectResponse: Codable, Sendable {
     let engineStates: [String: String]
 }
 
+struct LanguageSyncRequest: Decodable {
+    let lang: String?
+    let target: String?
+}
+
+struct LanguageSyncResponse: Codable, Sendable {
+    let ok: Bool
+    let sourceLanguage: String
+    let targetLanguage: String
+}
+
 struct LogItemDTO: Codable, Sendable {
     let timestamp: String
     let method: String
@@ -84,6 +95,7 @@ struct SnapshotProvider: Sendable {
     let onInferenceFinish: @MainActor @Sendable (_ result: ASRRunResult?, _ error: String?) -> Void
     let onRemotePhase: @MainActor @Sendable (_ phase: String, _ label: String) -> Void
     let onEngineSelect: @MainActor @Sendable (_ backend: ASRBackend, _ shouldLoad: Bool) -> Void
+    let onLanguageSync: @MainActor @Sendable (_ source: String?, _ target: String?) -> Void
     let getLogs: @MainActor @Sendable () -> LogsResponse
 }
 
@@ -448,6 +460,28 @@ final class LocalHTTPServer: @unchecked Sendable {
                      payload: EngineSelectResponse(ok: true, activeEngine: backend.rawValue, engineStates: states),
                      on: connection)
 
+        case ("POST", "/language"):
+            let jsonReq = try? JSONDecoder().decode(LanguageSyncRequest.self, from: request.body)
+            let lang = jsonReq?.lang ?? request.query["lang"]
+            let target = jsonReq?.target ?? request.query["target"]
+            await snapshotProvider.onLanguageSync(lang, target)
+            sendJSON(status: 200, statusText: "OK",
+                     payload: LanguageSyncResponse(
+                        ok: true,
+                        sourceLanguage: lang ?? "Auto",
+                        targetLanguage: target ?? "Off"
+                     ),
+                     on: connection)
+            await snapshotProvider.onLog(ServerLogEntry(
+                timestamp: Date(),
+                method: request.method,
+                path: request.path,
+                status: 200,
+                appState: snap.appState,
+                elapsedMs: Int(((CFAbsoluteTimeGetCurrent() - reqStart) * 1000).rounded()),
+                summary: "\(lang ?? "Auto") -> \(target ?? "Off")"
+            ))
+
         case ("POST", "/benchmark"):
             let lang = request.query["lang"]
             let target = request.query["target"]
@@ -518,6 +552,7 @@ final class LocalHTTPServer: @unchecked Sendable {
             let lang = request.query["lang"]
             let target = request.query["target"]
             let backend = ASRBackend.parse(request.query["engine"])
+            await snapshotProvider.onLanguageSync(lang, target)
             await snapshotProvider.onInferenceStart(request.path, lang)
             do {
                 var result = try await asrEngine.transcribeAudioData(request.body, language: lang, backend: backend, appState: snap.appState)
@@ -589,6 +624,7 @@ final class LocalHTTPServer: @unchecked Sendable {
                     backend: backend,
                     appleMode: appleMode
                 )
+                await snapshotProvider.onLanguageSync(lang, target)
                 sendJSON(status: 200, statusText: "OK", payload: res, on: connection)
                 await snapshotProvider.onLog(ServerLogEntry(
                     timestamp: Date(),

@@ -6,7 +6,7 @@ MemoMind One 스마트 안경을 위한 온디바이스 다국어 음성 인식(
 
 ```text
 안경 마이크 (Opus 16kHz)
-  → MemoMind iOS 앱 (Web 플러그인 local-translator v0.2.6)
+  → MemoMind iOS 앱 (Web 플러그인 local-translator v0.2.7)
   → http://127.0.0.1:18649 (MemoLocal / MemoASRLocalSpike)
   → STT 3종 선택 (Apple STT 연속 스트리밍 / SenseVoiceSmall INT8 / Qwen3-ASR 0.6B)
   → Apple Translation (오프라인 데몬, 완료·진행 중 Task 캐시 공유)
@@ -19,8 +19,8 @@ MemoMind One 스마트 안경을 위한 온디바이스 다국어 음성 인식(
 | 경로 | 설명 |
 | --- | --- |
 | `ios-server/` | iOS 로컬 서버 Xcode 프로젝트 (`MemoASRLocalSpike`, `MemoASRLocalSpikeWidget`, 외부 SwiftPM 의존성 0개) |
-| `web-plugin/` | MemoMind PhoneSDK Bridge 2.0 Web 플러그인 소스 (`com.memolocal.translator` v0.2.6) |
-| `dist/local-translator-0.2.6.mmpkg` | MemoMind Desktop Studio 임포트용 빌드 패키지 (8개 파일, 35,730바이트) |
+| `web-plugin/` | MemoMind PhoneSDK Bridge 2.0 Web 플러그인 소스 (`com.memolocal.translator` v0.2.7) |
+| `dist/local-translator-0.2.7.mmpkg` | MemoMind Desktop Studio 임포트용 빌드 패키지 (8개 파일, 35,833바이트) |
 | `docs/images/` | iOS 앱(`MemoLocal`) 라이트/다크 모드 화면 예시 이미지 |
 | `LICENSE` | 직접 작성한 소스코드·문서용 CC BY-NC 4.0 (비상업적 이용·공유 허용, 상업적 이용·재배포 금지) |
 
@@ -51,7 +51,7 @@ MemoMind One 스마트 안경을 위한 온디바이스 다국어 음성 인식(
 | `sensevoice` | `SenseVoiceSmall INT8` CoreML (ANE+CPU) | 비자기회귀 추론 (~235MB), 한·영·일·중·광둥어 자동 감지 |
 | `qwen` | `Qwen3-ASR 0.6B` CoreML (ANE+CPU) | 다국어 10종+ 및 자동 언어 감지 |
 
-## 실시간 스트리밍 통역 및 안경 HUD (`v0.2.6`)
+## 실시간 스트리밍 통역 및 안경 HUD (`v0.2.7`)
 
 ### 연속 스트리밍 및 번역 파이프라인
 
@@ -68,10 +68,11 @@ MemoMind One 스마트 안경을 위한 온디바이스 다국어 음성 인식(
 - 롤링 읽기 속도 슬라이더(`0.5x–4.0x`, 기본 `1.2x`, 적체 시 가속 따라잡기)
 - 일시적 `BUSY`/`TIMEOUT` 오류에서 `LZ4`가 영구 비활성화되던 문제 수정, 타일 최대 크기 `75,000`바이트, 최소 프레임 간격 `120ms`, 제한된 재시도(`[180, 400]ms`)
 - `내 답변 전환` 버튼 및 안경 버튼 길게 누르기(대기 중)로 언어 방향 반전
+- 언어 선택 단일화: 듣기·번역 언어는 MemoMind 앱에서 설정하고, 연결·변경·`내 답변 전환` 시 `POST /language`로 iOS 서버 및 Live Activity에 자동 반영
 
 ### iOS 앱 (`MemoLocal`) 3탭 및 Live Activity
 
-- `서버` 탭: 2×2 퀵 상태·토글 타일(`로컬 서버`, `음성 엔진`, `GPS 경로`, `아일랜드`), 확정/LIVE 구분 자막 모니터, `오프라인 언어팩`·`음성·번역 진단 테스트` 접이식 그룹, 요청 로그 필터(`전체`/`번역`/`오류`)
+- `서버` 탭: 2×2 퀵 상태·토글 타일(`로컬 서버`, `음성 엔진`, `GPS 경로`, `아일랜드`), 확정/LIVE 구분 자막 모니터, MemoMind 앱 연동 `활성 언어` 표시(진단용 언어 선택은 접이식 테스트 그룹 내 배치), `오프라인 언어팩`·`음성·번역 진단 테스트` 접이식 그룹, 요청 로그 필터(`전체`/`번역`/`오류`)
 - `번역 기록` 탭: 로컬 JSON(`translation_history_v1.json`, 최대 1,000건), 검색, 언어쌍 필터 칩, 날짜별 그룹, `캐시 0ms` 표시, 복사·스와이프 삭제, Markdown(`.md`) 내보내기
 - `여행 지도` 탭: Apple `MapKit` 이동 경로 `MapPolyline`(이중 외곽선), 50m 단위 번역 스팟 클러스터링 핀, 역지오코딩, 전체 화면 지도 보기, GPX 1.1 내보내기
 - Dynamic Island / 잠금화면 Live Activity: Apple HIG 기준 적응형 투명 카드, 상태별 시맨틱 컬러, AOD(`isLuminanceReduced`) 대응, Expanded 좌상단 2줄 헤더(`상태` + `GPS`/경고 배지)로 긴 자막 시 하단 잘림 방지
@@ -87,7 +88,7 @@ MemoMind One 스마트 안경을 위한 온디바이스 다국어 음성 인식(
 
 ### 2. MemoMind Desktop Studio 임포트
 
-1. MemoMind Desktop Studio 실행 후 상단 `Import package`로 `dist/local-translator-0.2.6.mmpkg` 선택
+1. MemoMind Desktop Studio 실행 후 상단 `Import package`로 `dist/local-translator-0.2.7.mmpkg` 선택
 2. 페어링용 안경 플러그인은 MemoMind Open Platform SDK의 `GlassSDK/build-host/.build/web_bridge/web_bridge.gmp` 선택
 3. 기기 페어링 및 QR 설치 진행
 
