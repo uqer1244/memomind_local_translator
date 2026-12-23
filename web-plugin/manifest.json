@@ -1,0 +1,60 @@
+{
+  "id": "com.memolocal.translator",
+  "name": "MemoLocal Translator",
+  "version": "0.1.0",
+  "entry": "index.html",
+  "bridgeVersion": "2.0",
+  "schemaVersion": 2,
+  "permissionPolicyVersion": 1,
+  "permissions": [
+    {
+      "name": "display",
+      "required": true,
+      "reason": "안경 화면에 원문과 번역 자막을 표시합니다."
+    },
+    {
+      "name": "audio.capture",
+      "required": true,
+      "reason": "안경 마이크로 음성을 수음해 로컬 번역 서버로 전송합니다."
+    },
+    {
+      "name": "network",
+      "required": true,
+      "reason": "같은 기기 또는 지정된 로컬 번역 서버(127.0.0.1:18649)와 통신합니다."
+    },
+    {
+      "name": "device.events",
+      "required": true,
+      "scope": {
+        "types": [
+          "button",
+          "connection"
+        ]
+      },
+      "reason": "안경 버튼으로 듣기 시작/전송을 조작하고 연결 상태를 확인합니다."
+    },
+    {
+      "name": "storage",
+      "required": false,
+      "reason": "서버 주소와 언어/표시 설정을 저장합니다."
+    },
+    {
+      "name": "device.info",
+      "required": false,
+      "reason": "연결된 안경 정보를 표시합니다."
+    }
+  ],
+  "deviceRequirements": {
+    "preferredPluginId": "com.gm.example.web-bridge",
+    "protocols": [
+      {
+        "id": "gm.scene",
+        "minVersion": "1.0"
+      },
+      {
+        "id": "gm.device-events",
+        "minVersion": "1.0"
+      }
+    ]
+  }
+}

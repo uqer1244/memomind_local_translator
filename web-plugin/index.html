@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="theme-color" content="#0b0f0d">
+    <title>MemoLocal Translator</title>
+    <link rel="stylesheet" href="./style.css">
+  </head>
+  <body>
+    <main class="shell">
+      <header class="hero">
+        <div>
+          <p class="eyebrow">MEMOMIND ONE · OFFLINE RELAY</p>
+          <h1>MemoLocal Translator</h1>
+        </div>
+        <div class="state-pill" id="phase-pill" data-phase="ready">
+          <span class="dot"></span>
+          <strong id="phase-label">대기중</strong>
+        </div>
+      </header>
+
+      <section class="status-grid" aria-label="연결 상태">
+        <div class="status-item"><span>Host</span><strong id="host-status">연결 중</strong></div>
+        <div class="status-item"><span>안경</span><strong id="glasses-status">확인 중</strong></div>
+        <div class="status-item"><span>마이크</span><strong id="audio-status">확인 중</strong></div>
+        <div class="status-item"><span>로컬 서버</span><strong id="server-status">미확인</strong></div>
+      </section>
+
+      <p class="notice" id="notice" role="status">MemoMind 브리지 초기화 중…</p>
+
+      <section class="card preview-card">
+        <div class="card-head">
+          <h2>안경 화면 미리보기</h2>
+          <span class="meta-tag">600×350 GRAY_4</span>
+        </div>
+        <canvas id="hud-preview" width="600" height="350" aria-label="안경 자막 미리보기"></canvas>
+      </section>
+
+      <div class="actions">
+        <button id="btn-record" class="btn-primary" type="button" disabled>듣기 시작</button>
+        <button id="btn-cancel" class="btn-secondary" type="button" disabled>취소</button>
+      </div>
+
+      <section class="card">
+        <div class="card-head">
+          <h2>로컬 AI 서버</h2>
+          <span class="meta-tag" id="server-meta">—</span>
+        </div>
+        <label class="field">
+          <span>서버 주소</span>
+          <input id="server-url" type="url" value="http://127.0.0.1:18649" placeholder="http://127.0.0.1:18649" autocomplete="off">
+        </label>
+        <div class="row-actions">
+          <button id="btn-health" class="btn-secondary" type="button">서버 확인</button>
+          <button id="btn-test-hud" class="btn-secondary" type="button">번역+안경 테스트</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <h2>언어 및 마이크 설정</h2>
+        </div>
+        <div class="grid-2">
+          <label class="field">
+            <span>입력 언어</span>
+            <select id="source-lang">
+              <option value="Auto" selected>자동 감지</option>
+              <option value="English">영어 (English)</option>
+              <option value="Japanese">일본어 (Japanese)</option>
+              <option value="Chinese">중국어 (Chinese)</option>
+              <option value="Korean">한국어 (Korean)</option>
+              <option value="Spanish">스페인어 (Spanish)</option>
+              <option value="French">프랑스어 (French)</option>
+              <option value="German">독일어 (German)</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>번역 언어</span>
+            <select id="target-lang">
+              <option value="Korean" selected>한국어</option>
+              <option value="English">영어</option>
+              <option value="Japanese">일본어</option>
+              <option value="Chinese">중국어</option>
+              <option value="Off">번역 끄기 (원문만)</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>수음 방식</span>
+            <select id="capture-mode">
+              <option value="manual" selected>수동 전송 (최대 15초)</option>
+              <option value="continuous">연속 5초 자동 전송</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>안경 표시</span>
+            <select id="display-mode">
+              <option value="both" selected>원문 + 번역</option>
+              <option value="translation">번역만</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>마이크 방향</span>
+            <select id="pickup-mode">
+              <option value="frontBalanced" selected>정면 균형</option>
+              <option value="frontFocus">정면 집중</option>
+              <option value="meetingAuto">모임 자동</option>
+              <option value="nonWearerFocus">상대방 집중</option>
+            </select>
+          </label>
+          <label class="switch-row">
+            <span>노이즈 감소</span>
+            <input id="noise-reduction" type="checkbox" checked>
+          </label>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <h2>최근 자막 기록</h2>
+          <button id="btn-clear-history" class="btn-link" type="button">지우기</button>
+        </div>
+        <ol id="history-list" class="history-list">
+          <li class="history-empty">아직 번역 기록이 없습니다.</li>
+        </ol>
+      </section>
+    </main>
+    <script type="module" src="./plugin.js"></script>
+  </body>
+</html>

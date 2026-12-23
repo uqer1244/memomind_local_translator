@@ -1,0 +1,443 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		C00000000000000000000001 /* MemoASRLocalSpikeApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000001 /* MemoASRLocalSpikeApp.swift */; };
+		C00000000000000000000002 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000002 /* ContentView.swift */; };
+		C00000000000000000000003 /* NetworkUtils.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000003 /* NetworkUtils.swift */; };
+		C00000000000000000000004 /* BackgroundKeepAlive.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000004 /* BackgroundKeepAlive.swift */; };
+		C00000000000000000000005 /* ASREngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000005 /* ASREngine.swift */; };
+		C00000000000000000000006 /* LocalHTTPServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000006 /* LocalHTTPServer.swift */; };
+		C00000000000000000000007 /* AudioRecorderHelper.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000007 /* AudioRecorderHelper.swift */; };
+		C00000000000000000000009 /* Qwen3MelExtractor.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000009 /* Qwen3MelExtractor.swift */; };
+		C00000000000000000000010 /* Qwen3Tokenizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000010 /* Qwen3Tokenizer.swift */; };
+		C00000000000000000000011 /* Qwen3CoreMLRunner.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000011 /* Qwen3CoreMLRunner.swift */; };
+		C00000000000000000000012 /* LiveActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000012 /* LiveActivityAttributes.swift */; };
+		C00000000000000000000013 /* LiveActivityManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000013 /* LiveActivityManager.swift */; };
+		C00000000000000000000017 /* AppleTranslationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000017 /* AppleTranslationService.swift */; };
+		D00000000000000000000001 /* LiveActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000012 /* LiveActivityAttributes.swift */; };
+		D00000000000000000000002 /* MemoASRLocalSpikeWidgetBundle.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000014 /* MemoASRLocalSpikeWidgetBundle.swift */; };
+		D00000000000000000000003 /* MemoASRLiveActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000015 /* MemoASRLiveActivity.swift */; };
+		D00000000000000000000004 /* MemoASRLocalSpikeWidget.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = A00000000000000000000035 /* MemoASRLocalSpikeWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		A00000000000000000000041 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = A00000000000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = A00000000000000000000036;
+			remoteInfo = MemoASRLocalSpikeWidget;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		A00000000000000000000040 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				D00000000000000000000004 /* MemoASRLocalSpikeWidget.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
+/* Begin PBXFileReference section */
+		A00000000000000000000005 /* MemoASRLocalSpike.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MemoASRLocalSpike.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		A00000000000000000000035 /* MemoASRLocalSpikeWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = MemoASRLocalSpikeWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		B00000000000000000000001 /* MemoASRLocalSpikeApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemoASRLocalSpikeApp.swift; sourceTree = "<group>"; };
+		B00000000000000000000002 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
+		B00000000000000000000003 /* NetworkUtils.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetworkUtils.swift; sourceTree = "<group>"; };
+		B00000000000000000000004 /* BackgroundKeepAlive.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackgroundKeepAlive.swift; sourceTree = "<group>"; };
+		B00000000000000000000005 /* ASREngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ASREngine.swift; sourceTree = "<group>"; };
+		B00000000000000000000006 /* LocalHTTPServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalHTTPServer.swift; sourceTree = "<group>"; };
+		B00000000000000000000007 /* AudioRecorderHelper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioRecorderHelper.swift; sourceTree = "<group>"; };
+		B00000000000000000000008 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		B00000000000000000000009 /* Qwen3MelExtractor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Qwen3MelExtractor.swift; sourceTree = "<group>"; };
+		B00000000000000000000010 /* Qwen3Tokenizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Qwen3Tokenizer.swift; sourceTree = "<group>"; };
+		B00000000000000000000011 /* Qwen3CoreMLRunner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Qwen3CoreMLRunner.swift; sourceTree = "<group>"; };
+		B00000000000000000000012 /* LiveActivityAttributes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveActivityAttributes.swift; sourceTree = "<group>"; };
+		B00000000000000000000013 /* LiveActivityManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveActivityManager.swift; sourceTree = "<group>"; };
+		B00000000000000000000014 /* MemoASRLocalSpikeWidgetBundle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemoASRLocalSpikeWidgetBundle.swift; sourceTree = "<group>"; };
+		B00000000000000000000015 /* MemoASRLiveActivity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemoASRLiveActivity.swift; sourceTree = "<group>"; };
+		B00000000000000000000016 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		B00000000000000000000017 /* AppleTranslationService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleTranslationService.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		A00000000000000000000008 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A00000000000000000000038 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		A00000000000000000000002 = {
+			isa = PBXGroup;
+			children = (
+				A00000000000000000000003 /* MemoASRLocalSpike */,
+				A00000000000000000000033 /* MemoASRLocalSpikeWidget */,
+				A00000000000000000000004 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		A00000000000000000000003 /* MemoASRLocalSpike */ = {
+			isa = PBXGroup;
+			children = (
+				B00000000000000000000001 /* MemoASRLocalSpikeApp.swift */,
+				B00000000000000000000002 /* ContentView.swift */,
+				B00000000000000000000003 /* NetworkUtils.swift */,
+				B00000000000000000000004 /* BackgroundKeepAlive.swift */,
+				B00000000000000000000005 /* ASREngine.swift */,
+				B00000000000000000000006 /* LocalHTTPServer.swift */,
+				B00000000000000000000007 /* AudioRecorderHelper.swift */,
+				B00000000000000000000009 /* Qwen3MelExtractor.swift */,
+				B00000000000000000000010 /* Qwen3Tokenizer.swift */,
+				B00000000000000000000011 /* Qwen3CoreMLRunner.swift */,
+				B00000000000000000000012 /* LiveActivityAttributes.swift */,
+				B00000000000000000000013 /* LiveActivityManager.swift */,
+				B00000000000000000000017 /* AppleTranslationService.swift */,
+				B00000000000000000000008 /* Info.plist */,
+			);
+			path = MemoASRLocalSpike;
+			sourceTree = "<group>";
+		};
+		A00000000000000000000033 /* MemoASRLocalSpikeWidget */ = {
+			isa = PBXGroup;
+			children = (
+				B00000000000000000000014 /* MemoASRLocalSpikeWidgetBundle.swift */,
+				B00000000000000000000015 /* MemoASRLiveActivity.swift */,
+				B00000000000000000000016 /* Info.plist */,
+			);
+			path = MemoASRLocalSpikeWidget;
+			sourceTree = "<group>";
+		};
+		A00000000000000000000004 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				A00000000000000000000005 /* MemoASRLocalSpike.app */,
+				A00000000000000000000035 /* MemoASRLocalSpikeWidget.appex */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		A00000000000000000000006 /* MemoASRLocalSpike */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A00000000000000000000013 /* Build configuration list for PBXNativeTarget "MemoASRLocalSpike" */;
+			buildPhases = (
+				A00000000000000000000007 /* Sources */,
+				A00000000000000000000008 /* Frameworks */,
+				A00000000000000000000009 /* Resources */,
+				A00000000000000000000040 /* Embed Foundation Extensions */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				A00000000000000000000042 /* PBXTargetDependency */,
+			);
+			name = MemoASRLocalSpike;
+			productName = MemoASRLocalSpike;
+			productReference = A00000000000000000000005 /* MemoASRLocalSpike.app */;
+			productType = "com.apple.product-type.application";
+		};
+		A00000000000000000000036 /* MemoASRLocalSpikeWidget */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A00000000000000000000043 /* Build configuration list for PBXNativeTarget "MemoASRLocalSpikeWidget" */;
+			buildPhases = (
+				A00000000000000000000037 /* Sources */,
+				A00000000000000000000038 /* Frameworks */,
+				A00000000000000000000039 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = MemoASRLocalSpikeWidget;
+			productName = MemoASRLocalSpikeWidget;
+			productReference = A00000000000000000000035 /* MemoASRLocalSpikeWidget.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		A00000000000000000000001 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 1600;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					A00000000000000000000006 = {
+						CreatedOnToolsVersion = 16.0;
+					};
+					A00000000000000000000036 = {
+						CreatedOnToolsVersion = 16.0;
+					};
+				};
+			};
+			buildConfigurationList = A00000000000000000000010 /* Build configuration list for PBXProject "MemoASRLocalSpike" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = ko;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				ko,
+				en,
+				Base,
+			);
+			mainGroup = A00000000000000000000002;
+			productRefGroup = A00000000000000000000004 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				A00000000000000000000006 /* MemoASRLocalSpike */,
+				A00000000000000000000036 /* MemoASRLocalSpikeWidget */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		A00000000000000000000009 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A00000000000000000000039 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		A00000000000000000000007 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				C00000000000000000000001 /* MemoASRLocalSpikeApp.swift in Sources */,
+				C00000000000000000000002 /* ContentView.swift in Sources */,
+				C00000000000000000000003 /* NetworkUtils.swift in Sources */,
+				C00000000000000000000004 /* BackgroundKeepAlive.swift in Sources */,
+				C00000000000000000000005 /* ASREngine.swift in Sources */,
+				C00000000000000000000006 /* LocalHTTPServer.swift in Sources */,
+				C00000000000000000000007 /* AudioRecorderHelper.swift in Sources */,
+				C00000000000000000000009 /* Qwen3MelExtractor.swift in Sources */,
+				C00000000000000000000010 /* Qwen3Tokenizer.swift in Sources */,
+				C00000000000000000000011 /* Qwen3CoreMLRunner.swift in Sources */,
+				C00000000000000000000012 /* LiveActivityAttributes.swift in Sources */,
+				C00000000000000000000013 /* LiveActivityManager.swift in Sources */,
+				C00000000000000000000017 /* AppleTranslationService.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A00000000000000000000037 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				D00000000000000000000001 /* LiveActivityAttributes.swift in Sources */,
+				D00000000000000000000002 /* MemoASRLocalSpikeWidgetBundle.swift in Sources */,
+				D00000000000000000000003 /* MemoASRLiveActivity.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		A00000000000000000000042 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = A00000000000000000000036 /* MemoASRLocalSpikeWidget */;
+			targetProxy = A00000000000000000000041 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		A00000000000000000000011 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		A00000000000000000000012 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				MTL_FAST_MATH = YES;
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		A00000000000000000000014 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = "";
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = MemoASRLocalSpike/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.memolocal.asrspike;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		A00000000000000000000015 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = "";
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = MemoASRLocalSpike/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.memolocal.asrspike;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		A00000000000000000000044 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = "";
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = MemoASRLocalSpikeWidget/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.memolocal.asrspike.widget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		A00000000000000000000045 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = "";
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = MemoASRLocalSpikeWidget/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.memolocal.asrspike.widget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		A00000000000000000000010 /* Build configuration list for PBXProject "MemoASRLocalSpike" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A00000000000000000000011 /* Debug */,
+				A00000000000000000000012 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		A00000000000000000000013 /* Build configuration list for PBXNativeTarget "MemoASRLocalSpike" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A00000000000000000000014 /* Debug */,
+				A00000000000000000000015 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		A00000000000000000000043 /* Build configuration list for PBXNativeTarget "MemoASRLocalSpikeWidget" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A00000000000000000000044 /* Debug */,
+				A00000000000000000000045 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = A00000000000000000000001 /* Project object */;
+}

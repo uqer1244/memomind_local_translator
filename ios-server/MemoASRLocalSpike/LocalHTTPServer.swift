@@ -1,0 +1,543 @@
+import Foundation
+import Network
+
+struct ServerLogEntry: Identifiable, Sendable {
+    let id = UUID()
+    let timestamp: Date
+    let method: String
+    let path: String
+    let status: Int
+    let appState: String
+    let elapsedMs: Int
+    let summary: String
+}
+
+struct HealthResponse: Codable, Sendable {
+    let ok: Bool
+    let port: UInt16
+    let uptimeSec: Int
+    let heartbeatCount: Int
+    let appState: String
+    let bgLocationActive: Bool
+    let locationAuth: String
+    let modelState: String
+    let availableMemoryMB: Int
+    let thermalState: String
+    let localIPs: [LocalAddressInfo]
+    let hasRecordedSample: Bool
+    let installedTranslationPacks: [String]
+}
+
+struct TranslateRequestBody: Decodable {
+    let text: String
+    let source: String?
+    let target: String?
+}
+
+struct ErrorResponse: Codable, Sendable {
+    let ok: Bool
+    let error: String
+}
+
+struct SnapshotProvider: Sendable {
+    let getSnapshot: @MainActor @Sendable () -> (
+        uptimeSec: Int,
+        heartbeatCount: Int,
+        appState: String,
+        bgLocationActive: Bool,
+        locationAuth: String
+    )
+    let onLog: @MainActor @Sendable (ServerLogEntry) -> Void
+    let onInferenceStart: @MainActor @Sendable (_ endpoint: String, _ language: String?) -> Void
+    let onInferenceFinish: @MainActor @Sendable (_ result: ASRRunResult?, _ error: String?) -> Void
+    let onRemotePhase: @MainActor @Sendable (_ phase: String, _ label: String) -> Void
+}
+
+final class LocalHTTPServer: @unchecked Sendable {
+    static let defaultPort: UInt16 = 18649
+    private static let maxBodyBytes = 20 * 1024 * 1024 // 20 MB
+
+    private let port: UInt16
+    private let asrEngine: ASREngine
+    private let translationService: AppleTranslationService
+    private let snapshotProvider: SnapshotProvider
+    private let queue = DispatchQueue(label: "com.memolocal.httpserver")
+    private var listener: NWListener?
+    private let onStateChange: @MainActor @Sendable (Bool, String?) -> Void
+
+    init(
+        port: UInt16 = defaultPort,
+        asrEngine: ASREngine,
+        translationService: AppleTranslationService,
+        snapshotProvider: SnapshotProvider,
+        onStateChange: @escaping @MainActor @Sendable (Bool, String?) -> Void
+    ) {
+        self.port = port
+        self.asrEngine = asrEngine
+        self.translationService = translationService
+        self.snapshotProvider = snapshotProvider
+        self.onStateChange = onStateChange
+    }
+
+    func start() {
+        queue.async { [weak self] in
+            guard let self, self.listener == nil else { return }
+            guard let nwPort = NWEndpoint.Port(rawValue: self.port) else {
+                Task { @MainActor in
+                    self.onStateChange(false, "잘못된 포트 번호")
+                }
+                return
+            }
+
+            let params = NWParameters.tcp
+            params.allowLocalEndpointReuse = true
+
+            do {
+                let listener = try NWListener(using: params, on: nwPort)
+                listener.stateUpdateHandler = { [weak self] newState in
+                    guard let self else { return }
+                    switch newState {
+                    case .ready:
+                        Task { @MainActor in self.onStateChange(true, nil) }
+                    case .failed(let error):
+                        self.listener?.cancel()
+                        self.listener = nil
+                        Task { @MainActor in self.onStateChange(false, error.localizedDescription) }
+                    case .cancelled:
+                        Task { @MainActor in self.onStateChange(false, nil) }
+                    default:
+                        break
+                    }
+                }
+                listener.newConnectionHandler = { [weak self] connection in
+                    self?.handleConnection(connection)
+                }
+                self.listener = listener
+                listener.start(queue: self.queue)
+            } catch {
+                Task { @MainActor in
+                    self.onStateChange(false, error.localizedDescription)
+                }
+            }
+        }
+    }
+
+    func stop() {
+        queue.async { [weak self] in
+            guard let self else { return }
+            self.listener?.cancel()
+            self.listener = nil
+            Task { @MainActor in
+                self.onStateChange(false, nil)
+            }
+        }
+    }
+
+    private func handleConnection(_ connection: NWConnection) {
+        connection.start(queue: queue)
+        receiveRequest(on: connection, buffer: Data())
+    }
+
+    private func receiveRequest(on connection: NWConnection, buffer: Data) {
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] content, _, isComplete, error in
+            guard let self else {
+                connection.cancel()
+                return
+            }
+
+            if let error {
+                print("[HTTPServer] receive error: \(error)")
+                connection.cancel()
+                return
+            }
+
+            var data = buffer
+            if let content, !content.isEmpty {
+                data.append(content)
+            }
+
+            if data.count > Self.maxBodyBytes + 65536 {
+                self.sendJSON(
+                    status: 413,
+                    statusText: "Payload Too Large",
+                    payload: ErrorResponse(ok: false, error: "payload_too_large"),
+                    on: connection
+                )
+                return
+            }
+
+            if let parsed = Self.parseHTTPRequest(from: data) {
+                switch parsed {
+                case .complete(let request):
+                    Task {
+                        await self.route(request: request, on: connection)
+                    }
+                case .incomplete:
+                    if isComplete {
+                        self.sendJSON(
+                            status: 400,
+                            statusText: "Bad Request",
+                            payload: ErrorResponse(ok: false, error: "incomplete_request"),
+                            on: connection
+                        )
+                    } else {
+                        self.receiveRequest(on: connection, buffer: data)
+                    }
+                case .malformed(let reason):
+                    self.sendJSON(
+                        status: 400,
+                        statusText: "Bad Request",
+                        payload: ErrorResponse(ok: false, error: reason),
+                        on: connection
+                    )
+                }
+            }
+        }
+    }
+
+    private enum ParseResult {
+        case complete(ParsedRequest)
+        case incomplete
+        case malformed(String)
+    }
+
+    private struct ParsedRequest {
+        let method: String
+        let path: String
+        let query: [String: String]
+        let body: Data
+    }
+
+    private static let headerTerminator = Data([0x0D, 0x0A, 0x0D, 0x0A]) // \r\n\r\n
+
+    private static func parseHTTPRequest(from data: Data) -> ParseResult? {
+        guard let separatorRange = data.range(of: headerTerminator) else {
+            return .incomplete
+        }
+
+        let headerData = data.subdata(in: data.startIndex..<separatorRange.lowerBound)
+        guard let headerString = String(data: headerData, encoding: .utf8) else {
+            return .malformed("invalid_header_encoding")
+        }
+
+        let lines = headerString.components(separatedBy: "\r\n")
+        guard let requestLine = lines.first else {
+            return .malformed("missing_request_line")
+        }
+        let parts = requestLine.split(separator: " ")
+        guard parts.count >= 2 else {
+            return .malformed("invalid_request_line")
+        }
+
+        let method = String(parts[0]).uppercased()
+        let rawTarget = String(parts[1])
+
+        var contentLength = 0
+        for line in lines.dropFirst() {
+            guard let colon = line.firstIndex(of: ":") else { continue }
+            let key = line[..<colon].trimmingCharacters(in: .whitespaces).lowercased()
+            let value = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
+            if key == "content-length" {
+                guard let len = Int(value), len >= 0, len <= maxBodyBytes else {
+                    return .malformed("invalid_content_length")
+                }
+                contentLength = len
+            }
+        }
+
+        let bodyStart = separatorRange.upperBound
+        let availableBodyBytes = data.count - bodyStart
+        if availableBodyBytes < contentLength {
+            return .incomplete
+        }
+
+        let body = contentLength > 0
+            ? data.subdata(in: bodyStart..<(bodyStart + contentLength))
+            : Data()
+
+        let components = URLComponents(string: "http://localhost" + rawTarget)
+        let path = components?.path ?? rawTarget
+        var query: [String: String] = [:]
+        for item in components?.queryItems ?? [] {
+            if let value = item.value {
+                query[item.name] = value
+            }
+        }
+
+        return .complete(ParsedRequest(method: method, path: path, query: query, body: body))
+    }
+
+    private func route(request: ParsedRequest, on connection: NWConnection) async {
+        let reqStart = CFAbsoluteTimeGetCurrent()
+        let snap = await snapshotProvider.getSnapshot()
+
+        if request.method == "OPTIONS" {
+            sendRaw(status: 204, statusText: "No Content", contentType: "text/plain", body: Data(), on: connection)
+            return
+        }
+
+        switch (request.method, request.path) {
+        case ("GET", "/health"):
+            let modelState = await asrEngine.currentState()
+            let hasSample = await asrEngine.hasRecordedSample()
+            let installedPacks = await translationService.installedPackIds()
+            let response = HealthResponse(
+                ok: true,
+                port: port,
+                uptimeSec: snap.uptimeSec,
+                heartbeatCount: snap.heartbeatCount,
+                appState: snap.appState,
+                bgLocationActive: snap.bgLocationActive,
+                locationAuth: snap.locationAuth,
+                modelState: modelState.summary,
+                availableMemoryMB: NetworkUtils.availableMemoryMB(),
+                thermalState: NetworkUtils.thermalStateName(),
+                localIPs: NetworkUtils.localIPv4Addresses(),
+                hasRecordedSample: hasSample,
+                installedTranslationPacks: installedPacks
+            )
+            let elapsed = Int(((CFAbsoluteTimeGetCurrent() - reqStart) * 1000).rounded())
+            sendJSON(status: 200, statusText: "OK", payload: response, on: connection)
+            await snapshotProvider.onLog(ServerLogEntry(
+                timestamp: Date(),
+                method: request.method,
+                path: request.path,
+                status: 200,
+                appState: snap.appState,
+                elapsedMs: elapsed,
+                summary: "hb=\(snap.heartbeatCount) mem=\(response.availableMemoryMB)MB packs=\(installedPacks.count)"
+            ))
+
+        case ("POST", "/status"):
+            let rawPhase = (request.query["phase"] ?? "ready").lowercased()
+            let phase: String
+            let defaultLabel: String
+            switch rawPhase {
+            case "recording":
+                phase = "recording"
+                defaultLabel = "녹음중"
+            case "processing", "transcribing":
+                phase = "processing"
+                defaultLabel = "처리중"
+            case "loading":
+                phase = "loading"
+                defaultLabel = "로딩중"
+            case "error":
+                phase = "error"
+                defaultLabel = "오류"
+            default:
+                phase = "ready"
+                defaultLabel = "대기중"
+            }
+            let label = (request.query["label"]?.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap {
+                $0.isEmpty ? nil : $0
+            } ?? defaultLabel
+            await snapshotProvider.onRemotePhase(phase, label)
+            sendJSON(status: 200, statusText: "OK", payload: ["ok": true], on: connection)
+
+        case ("POST", "/translate"):
+            let bodyText: String
+            let sourceParam: String?
+            let targetParam: String
+
+            if let jsonReq = try? JSONDecoder().decode(TranslateRequestBody.self, from: request.body) {
+                bodyText = jsonReq.text
+                sourceParam = jsonReq.source ?? request.query["source"]
+                targetParam = jsonReq.target ?? request.query["target"] ?? "ko"
+            } else {
+                bodyText = String(data: request.body, encoding: .utf8) ?? ""
+                sourceParam = request.query["source"]
+                targetParam = request.query["target"] ?? "ko"
+            }
+
+            if bodyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                sendJSON(status: 400, statusText: "Bad Request",
+                         payload: ErrorResponse(ok: false, error: "empty_text"), on: connection)
+                return
+            }
+
+            do {
+                let result = try await translationService.translate(
+                    text: bodyText,
+                    source: sourceParam,
+                    target: targetParam,
+                    appState: snap.appState
+                )
+                sendJSON(status: 200, statusText: "OK", payload: result, on: connection)
+                await snapshotProvider.onLog(ServerLogEntry(
+                    timestamp: Date(),
+                    method: request.method,
+                    path: request.path,
+                    status: 200,
+                    appState: snap.appState,
+                    elapsedMs: result.elapsedMs,
+                    summary: "\(result.sourceLanguage)->\(result.targetLanguage) \"\(result.translatedText.prefix(40))\""
+                ))
+            } catch AppleTranslationError.packNotInstalled(let src, let dst) {
+                let msg = "pack_not_installed: \(src)->\(dst)"
+                sendJSON(status: 503, statusText: "Service Unavailable",
+                         payload: ErrorResponse(ok: false, error: msg), on: connection)
+                await snapshotProvider.onLog(ServerLogEntry(
+                    timestamp: Date(), method: request.method, path: request.path,
+                    status: 503, appState: snap.appState, elapsedMs: 0, summary: msg
+                ))
+            } catch {
+                sendJSON(status: 500, statusText: "Internal Server Error",
+                         payload: ErrorResponse(ok: false, error: error.localizedDescription), on: connection)
+                await snapshotProvider.onLog(ServerLogEntry(
+                    timestamp: Date(), method: request.method, path: request.path,
+                    status: 500, appState: snap.appState, elapsedMs: 0, summary: error.localizedDescription
+                ))
+            }
+
+        case ("POST", "/benchmark"):
+            let lang = request.query["lang"]
+            let target = request.query["target"]
+            await snapshotProvider.onInferenceStart(request.path, lang)
+            do {
+                var result = try await asrEngine.runBenchmark(language: lang, appState: snap.appState)
+                if let target, let normalizedTarget = AppleTranslationService.normalizeLanguageIdentifier(target) {
+                    do {
+                        let tr = try await translationService.translate(
+                            text: result.text,
+                            source: result.language,
+                            target: normalizedTarget,
+                            appState: snap.appState
+                        )
+                        result = result.withTranslation(
+                            translatedText: tr.translatedText,
+                            targetLanguage: tr.targetLanguage,
+                            translateMs: tr.elapsedMs,
+                            translationError: nil,
+                            availableMemoryMB: tr.availableMemoryMB
+                        )
+                    } catch {
+                        result = result.withTranslation(
+                            translatedText: nil,
+                            targetLanguage: normalizedTarget,
+                            translateMs: nil,
+                            translationError: error.localizedDescription
+                        )
+                    }
+                }
+                sendJSON(status: 200, statusText: "OK", payload: result, on: connection)
+                await snapshotProvider.onInferenceFinish(result, nil)
+                let preview = result.translatedText ?? result.text
+                await snapshotProvider.onLog(ServerLogEntry(
+                    timestamp: Date(),
+                    method: request.method,
+                    path: request.path,
+                    status: 200,
+                    appState: snap.appState,
+                    elapsedMs: result.elapsedMs,
+                    summary: "[\(result.source)] \(result.rtfx)x \"\(preview.prefix(40))\""
+                ))
+            } catch ASREngineError.modelNotLoaded {
+                let err = ErrorResponse(ok: false, error: "model_not_loaded")
+                sendJSON(status: 503, statusText: "Service Unavailable", payload: err, on: connection)
+                await snapshotProvider.onInferenceFinish(nil, "model_not_loaded")
+                await snapshotProvider.onLog(ServerLogEntry(
+                    timestamp: Date(), method: request.method, path: request.path,
+                    status: 503, appState: snap.appState, elapsedMs: 0, summary: "model_not_loaded"
+                ))
+            } catch {
+                let err = ErrorResponse(ok: false, error: error.localizedDescription)
+                sendJSON(status: 500, statusText: "Internal Server Error", payload: err, on: connection)
+                await snapshotProvider.onInferenceFinish(nil, error.localizedDescription)
+                await snapshotProvider.onLog(ServerLogEntry(
+                    timestamp: Date(), method: request.method, path: request.path,
+                    status: 500, appState: snap.appState, elapsedMs: 0, summary: error.localizedDescription
+                ))
+            }
+
+        case ("POST", "/transcribe"):
+            if request.body.isEmpty {
+                let err = ErrorResponse(ok: false, error: "empty_audio_body")
+                sendJSON(status: 400, statusText: "Bad Request", payload: err, on: connection)
+                return
+            }
+            let lang = request.query["lang"]
+            let target = request.query["target"]
+            await snapshotProvider.onInferenceStart(request.path, lang)
+            do {
+                var result = try await asrEngine.transcribeAudioData(request.body, language: lang, appState: snap.appState)
+                if let target, let normalizedTarget = AppleTranslationService.normalizeLanguageIdentifier(target) {
+                    do {
+                        let tr = try await translationService.translate(
+                            text: result.text,
+                            source: result.language,
+                            target: normalizedTarget,
+                            appState: snap.appState
+                        )
+                        result = result.withTranslation(
+                            translatedText: tr.translatedText,
+                            targetLanguage: tr.targetLanguage,
+                            translateMs: tr.elapsedMs,
+                            translationError: nil,
+                            availableMemoryMB: tr.availableMemoryMB
+                        )
+                    } catch {
+                        result = result.withTranslation(
+                            translatedText: nil,
+                            targetLanguage: normalizedTarget,
+                            translateMs: nil,
+                            translationError: error.localizedDescription
+                        )
+                    }
+                }
+                sendJSON(status: 200, statusText: "OK", payload: result, on: connection)
+                await snapshotProvider.onInferenceFinish(result, nil)
+                let preview = result.translatedText ?? result.text
+                await snapshotProvider.onLog(ServerLogEntry(
+                    timestamp: Date(),
+                    method: request.method,
+                    path: request.path,
+                    status: 200,
+                    appState: snap.appState,
+                    elapsedMs: result.elapsedMs,
+                    summary: "\(result.audioSec)s \(result.rtfx)x \"\(preview.prefix(40))\""
+                ))
+            } catch ASREngineError.modelNotLoaded {
+                let err = ErrorResponse(ok: false, error: "model_not_loaded")
+                sendJSON(status: 503, statusText: "Service Unavailable", payload: err, on: connection)
+                await snapshotProvider.onInferenceFinish(nil, "model_not_loaded")
+            } catch ASREngineError.invalidAudioData(let reason) {
+                let err = ErrorResponse(ok: false, error: reason)
+                sendJSON(status: 400, statusText: "Bad Request", payload: err, on: connection)
+                await snapshotProvider.onInferenceFinish(nil, reason)
+            } catch {
+                let err = ErrorResponse(ok: false, error: error.localizedDescription)
+                sendJSON(status: 500, statusText: "Internal Server Error", payload: err, on: connection)
+                await snapshotProvider.onInferenceFinish(nil, error.localizedDescription)
+            }
+
+        default:
+            let err = ErrorResponse(ok: false, error: "not_found")
+            sendJSON(status: 404, statusText: "Not Found", payload: err, on: connection)
+        }
+    }
+
+    private func sendJSON<T: Encodable>(status: Int, statusText: String, payload: T, on connection: NWConnection) {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.withoutEscapingSlashes]
+        let body = (try? encoder.encode(payload)) ?? Data("{\"ok\":false,\"error\":\"encode_failed\"}".utf8)
+        sendRaw(status: status, statusText: statusText, contentType: "application/json; charset=utf-8", body: body, on: connection)
+    }
+
+    private func sendRaw(status: Int, statusText: String, contentType: String, body: Data, on connection: NWConnection) {
+        var header = "HTTP/1.1 \(status) \(statusText)\r\n"
+        header += "Content-Type: \(contentType)\r\n"
+        header += "Content-Length: \(body.count)\r\n"
+        header += "Access-Control-Allow-Origin: *\r\n"
+        header += "Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n"
+        header += "Access-Control-Allow-Headers: Content-Type\r\n"
+        header += "Connection: close\r\n\r\n"
+
+        var packet = Data(header.utf8)
+        packet.append(body)
+
+        connection.send(content: packet, completion: .contentProcessed { _ in
+            connection.cancel()
+        })
+    }
+}
