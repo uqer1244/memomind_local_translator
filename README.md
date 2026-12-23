@@ -1,8 +1,33 @@
+<!-- prettier-ignore -->
+<div align="center">
+
 # memomind_local_translator
 
-MemoMind One 스마트 안경을 위한 온디바이스 다국어 음성 인식(`Apple STT`, `SenseVoiceSmall INT8`, `Qwen3-ASR 0.6B`) 및 오프라인 번역(`Apple Translation`) 로컬 서버(`MemoLocal`)와 MemoMind Web 플러그인 저장소다.
+**MemoMind One 스마트 안경용 온디바이스 실시간 통역**<br>
+음성 인식 3종(`Apple STT` · `SenseVoiceSmall INT8` · `Qwen3-ASR 0.6B`)과 Apple 오프라인 번역을 iPhone 로컬 서버에서 처리하고, 안경 HUD · iOS 앱 · Live Activity로 자막을 띄운다.
 
-## 전체 구조
+![iOS](https://img.shields.io/badge/iOS-26.0%2B-000000?style=flat-square&logo=apple&logoColor=white)
+![Swift](https://img.shields.io/badge/Swift-5.0-F05138?style=flat-square&logo=swift&logoColor=white)
+![Plugin](https://img.shields.io/badge/plugin-v0.2.7-007700?style=flat-square)
+[![License](https://img.shields.io/badge/License-CC_BY--NC_4.0-8A8A8A?style=flat-square)](LICENSE)
+
+[개요](#개요) • [동작 구조](#동작-구조) • [저장소 구성](#저장소-구성) • [화면 예시](#화면-예시) • [음성 인식 엔진](#음성-인식-엔진-3종) • [실시간 통역](#실시간-스트리밍-통역-v027) • [빠른 시작](#빠른-시작) • [실측 결과](#실측-결과) • [제약](#제약-및-확인-상태)
+
+</div>
+
+## 개요
+
+안경 마이크로 들어온 음성을 MemoMind iOS 앱의 Web 플러그인이 iPhone 로컬 서버(`http://127.0.0.1:18649`)로 스트리밍하고, 서버가 인식·번역한 자막을 다시 안경 HUD와 iOS 앱에 그린다.
+
+- **온디바이스 처리** — 음성 인식과 번역은 모두 기기 안에서 끝난다(`SpeechAnalyzer`, `TranslationSession`, CoreML 모델). 네트워크는 최초 실행 시 번역팩·모델 다운로드에만 필요하다.
+- **엔진 3종 선택** — 기본 `Apple STT`(가장 빠르고 여유 RAM이 가장 큼), 자동 언어 감지가 필요하면 `SenseVoiceSmall INT8`, 10개국어 이상을 다뤄야 하면 `Qwen3-ASR 0.6B`.
+- **문장 끝을 기다리지 않는 통역** — 100ms 청크 연속 스트리밍, 의미 단위 마이크로 커밋, 번역 세션 워밍업과 확정 문장 배치 번역으로 첫 자막 지연을 줄였다.
+- **안경 HUD + iOS 앱** — 3-Zone 안경 자막, 번역 기록·검색·내보내기, 여행 지도(GPX), Dynamic Island / 잠금화면 Live Activity.
+
+> [!IMPORTANT]
+> 실기기 **iOS 26.0 이상**이 필요하다. 배포 타깃은 iOS 18.0이지만 `SpeechAnalyzer`·`TranslationSession` 경로가 iOS 26 API를 쓴다. 안경 마이크 수음은 MemoMind iOS 앱이 **포그라운드**일 때만 동작하고, iOS 백그라운드에서는 Metal GPU 실행이 막힌다.
+
+## 동작 구조
 
 ```text
 안경 마이크 (Opus 16kHz)
@@ -26,7 +51,9 @@ MemoMind One 스마트 안경을 위한 온디바이스 다국어 음성 인식(
 
 세부 문서는 [ios-server/README.md](ios-server/README.md)와 [web-plugin/README.md](web-plugin/README.md)에 있다.
 
-## 화면 예시 (`MemoLocal` iOS 앱)
+## 화면 예시
+
+`MemoLocal` iOS 앱의 세 탭이다.
 
 | 서버 | 번역 기록 | 여행 지도 |
 | :---: | :---: | :---: |
@@ -43,7 +70,7 @@ MemoMind One 스마트 안경을 위한 온디바이스 다국어 음성 인식(
 
 ※ iPhone 18 Pro 시뮬레이터 데모 데이터 기준
 
-## 음성 인식 엔진 3종 선택
+## 음성 인식 엔진 3종
 
 | 엔진 | 구현 방식 | 특징 |
 | --- | --- | --- |
@@ -51,7 +78,10 @@ MemoMind One 스마트 안경을 위한 온디바이스 다국어 음성 인식(
 | `sensevoice` | `SenseVoiceSmall INT8` CoreML (ANE+CPU) | 비자기회귀 추론 (~235MB), 한·영·일·중·광둥어 자동 감지 |
 | `qwen` | `Qwen3-ASR 0.6B` CoreML (ANE+CPU) | 다국어 10종+ 및 자동 언어 감지 |
 
-## 실시간 스트리밍 통역 및 안경 HUD (`v0.2.7`)
+> [!TIP]
+> 입력 언어를 미리 지정할 수 있으면 기본값 `apple`이 가장 빠르고 여유 RAM이 크다. 언어를 모르면 `sensevoice`(한·영·일·중 자동 감지), 10개국어 이상을 다뤄야 하면 `qwen`을 고른다.
+
+## 실시간 스트리밍 통역 (`v0.2.7`)
 
 ### 연속 스트리밍 및 번역 파이프라인
 
@@ -66,7 +96,7 @@ MemoMind One 스마트 안경을 위한 온디바이스 다국어 음성 인식(
 - 커밋 임계값 상수화: 영어 `liveFallbackMinUnits = 6`, 일본어·중국어 `liveGuardCJKChars = 2` / `liveCJKPunctMinIndex = 3` / `liveCJKBoundaryMinUnits = 8` / `liveCJKScanStart = 5`, 실시간 번역 최소 `liveCJKInterimMinChars = 3`
 - `SenseVoice` / `Qwen3` 경로: 적응형 에너지 VAD(`vDSP_rmsqv`, 20ms 프레임, 300ms 프리롤)와 `대화`(0.7초 무음 확정) / `강의·회의`(1.2초 무음 확정) 프리셋 유지
 
-### MemoMind One 3-Zone HUD
+### 안경 HUD (MemoMind One 3-Zone)
 
 - 상단 원문 슬롯(`400 19px #007700`), 중앙 확정 롤링 자막(`700 31px/34px #00FF00`·`#00CC00`), 점선 구분선, 하단 고정 실시간 슬롯(`400 25px #008800`, `▸ ...…`)
 - 롤링 읽기 속도 슬라이더(`0.5x–4.0x`, 기본 `1.2x`, 적체 시 가속 따라잡기)
@@ -74,7 +104,7 @@ MemoMind One 스마트 안경을 위한 온디바이스 다국어 음성 인식(
 - `내 답변 전환` 버튼 및 안경 버튼 길게 누르기(대기 중)로 언어 방향 반전
 - 언어 선택 단일화: 듣기·번역 언어는 MemoMind 앱에서 설정하고, 연결·변경·`내 답변 전환` 시 `POST /language`로 iOS 서버 및 Live Activity에 자동 반영
 
-### iOS 앱 (`MemoLocal`) 3탭 및 Live Activity
+### iOS 앱 3탭 및 Live Activity
 
 - `서버` 탭: 2×2 퀵 상태·토글 타일(`로컬 서버`, `음성 엔진`, `GPS 경로`, `아일랜드`), 확정/LIVE 구분 자막 모니터, MemoMind 앱 연동 `활성 언어` 표시(진단용 언어 선택은 접이식 테스트 그룹 내 배치), `오프라인 언어팩`·`음성·번역 진단 테스트` 접이식 그룹, 요청 로그 필터(`전체`/`번역`/`오류`)
 - `번역 기록` 탭: 로컬 JSON(`translation_history_v1.json`, 최대 1,000건), 검색, 언어쌍 필터 칩, 날짜별 그룹, `캐시 0ms` 표시, 복사·스와이프 삭제, Markdown(`.md`) 내보내기
@@ -82,6 +112,13 @@ MemoMind One 스마트 안경을 위한 온디바이스 다국어 음성 인식(
 - Dynamic Island / 잠금화면 Live Activity: Apple HIG 기준 적응형 투명 카드, 상태별 시맨틱 컬러, AOD(`isLuminanceReduced`) 대응, Expanded 좌상단 2줄 헤더(`상태` + `GPS`/경고 배지)로 긴 자막 시 하단 잘림 방지
 
 ## 빠른 시작
+
+### 사전 준비
+
+- iOS 26 SDK를 포함한 Xcode와 Apple Development Team
+- iOS 26.0 이상 실기기 — 시뮬레이터는 `SpeechAnalyzer` / `TranslationSession` 온디바이스 자산 실행이 제한되어 UI·로컬 HTTP·GPS 경로 확인용으로만 쓴다
+- MemoMind Desktop Studio와 페어링용 안경 플러그인 `web_bridge.gmp`
+- 앱 최초 실행 시 Apple 오프라인 번역팩(포그라운드에서 다운로드)과 `SenseVoice` / `Qwen3` 모델 파일을 받을 네트워크
 
 ### 1. iOS 로컬 서버 빌드
 
@@ -96,7 +133,9 @@ MemoMind One 스마트 안경을 위한 온디바이스 다국어 음성 인식(
 2. 페어링용 안경 플러그인은 MemoMind Open Platform SDK의 `GlassSDK/build-host/.build/web_bridge/web_bridge.gmp` 선택
 3. 기기 페어링 및 QR 설치 진행
 
-## 백그라운드 실측 결과
+## 실측 결과
+
+측정 조건은 각 표 아래에 적었다.
 
 ### `Apple STT` 연속 스트리밍 모드 비교 (`Dictation` vs `Speech`)
 
@@ -122,7 +161,9 @@ MemoMind One 스마트 안경을 위한 온디바이스 다국어 음성 인식(
 - 청크 왕복: 4회 실행 모두 150ms 초과 0건(최대 106~131ms, 평균 25~34ms). 이전 빌드에서는 회당 3~5건의 1.0~1.3초 스톨이 있었다
 
 ※ iPhone 16 Pro · Tailscale 경유 · `engine: apple` / `appleMode: dictation` · `profile: conversation` · `interimEnabled: true` · 100ms PCM16 청크 · 합성 음성 `en_long.pcm` (8.15초, Samantha TTS) / `ja_long.pcm` (8.62초, Kyoko TTS) · 2026-12-23 측정
-※ 개선 후 수치는 앱을 재실행한 직후 `appState: active`(포그라운드)에서, 개선 전 수치는 `appState: background`에서 측정했다. 같은 앱 상태에서의 비교는 미검증이다.
+
+> [!NOTE]
+> 개선 후 수치는 앱을 재실행한 직후 `appState: active`(포그라운드)에서, 개선 전 수치는 `appState: background`에서 측정했다. 같은 앱 상태에서의 비교는 미검증이다.
 
 ### 3종 STT + Apple 오프라인 번역 (`2nd warm`)
 
@@ -163,7 +204,7 @@ MemoMind One 스마트 안경을 위한 온디바이스 다국어 음성 인식(
 
 ※ `en.wav`(4.12s) + 무음 1.2s + `ja.wav`(3.17s) + 무음 1.2s = 총 9.69초 (200ms PCM16 청크 49개) · 전체 완료 10.00초 · `appState: background` · `bgLocationActive: true`
 
-## 제약 사항 및 확인 상태
+## 제약 및 확인 상태
 
 ### 확인된 제약 및 실기기 동작
 
@@ -181,9 +222,9 @@ MemoMind One 스마트 안경을 위한 온디바이스 다국어 음성 인식(
 - Desktop Studio 워크스페이스 자동 탐색·매칭 및 QR 설치 E2E
 - 워밍업·배치 번역 경로의 `appState: background` 상태 재측정, 10분 이상 장시간 세션, 25초 워밍업이 실제 발화 번역과 겹칠 때의 간섭
 
-## 라이선스 및 서드파티 고지
+## 서드파티 구성 요소
 
-- 이 저장소에서 직접 작성한 소스코드와 문서는 [CC BY-NC 4.0](LICENSE)을 따른다. 출처를 표시하면 비상업적 목적으로 사용·수정·공유할 수 있으며, 상업적 이용 및 상업적 재배포는 허용하지 않는다.
 - `web-plugin/vendor/gm-plugin-web-sdk.esm.js`와 페어링 대상 `web_bridge.gmp`는 MemoMind Open Platform Terms(`https://open-platform.memo-mind.com/terms`) 적용 대상이다.
 - `Qwen3-ASR 0.6B CoreML`과 토크나이저 파일은 이 저장소에 포함하지 않으며, 앱 최초 실행 시 HuggingFace(`aufklarer/Qwen3-ASR-CoreML`, `aufklarer/Qwen3-ASR-0.6B-MLX-4bit`)에서 정적 파일 24개를 다운로드한다. 각 업스트림 라이선스를 따른다.
 - `SenseVoiceSmall INT8 CoreML` 파일도 이 저장소에 포함하지 않으며, 선택 시 HuggingFace(`FluidInference/sensevoice-small-coreml`)에서 정적 파일 9개를 다운로드한다. FunASR Model License 등 업스트림 조건을 따른다.
+- 이 저장소에서 직접 작성한 소스코드와 문서의 이용 조건은 [LICENSE](LICENSE)(CC BY-NC 4.0)에 정리되어 있다.
