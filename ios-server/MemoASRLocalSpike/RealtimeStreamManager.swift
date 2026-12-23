@@ -512,6 +512,8 @@ actor RealtimeStreamManager {
         var liveInFlightTarget: String? = nil
         var liveInFlightTask: Task<LiveTranslationOutcome, Never>? = nil
         var liveCommittedTailAnchor: [String] = []
+        var livePendingFinals: [(segmentId: Int, text: String)] = []
+        var liveFinalBatchRunning: Bool = false
 
         init(id: String, backend: ASRBackend, lang: String?, target: String?, profile: StreamProfile, interimEnabled: Bool) {
             self.id = id
@@ -615,6 +617,23 @@ actor RealtimeStreamManager {
         }
 
         sessions[sessionId] = session
+
+        // Warm the translation pair now so the first caption does not wait 2-3s
+        // for a cold TranslationSession, then keep it warm: the framework drops an
+        // idle session after ~45s and re-creating it costs the same 2-3s.
+        if let warmTarget = normalizedTarget {
+            let warmSource = normalizedLang ?? session.liveNormalizedLang
+            let warmAppState = session.liveAppState
+            let service = translationService
+            Task.detached { [weak self] in
+                await service.warm(source: warmSource, target: warmTarget, appState: warmAppState)
+                while true {
+                    try? await Task.sleep(nanoseconds: Self.liveKeepWarmNs)
+                    guard let self, await self.isSessionAlive(sessionId) else { return }
+                    await service.warm(source: warmSource, target: warmTarget, appState: warmAppState)
+                }
+            }
+        }
 
         if let cb = onStreamActiveChange {
             Task { @MainActor in cb(true) }
@@ -780,15 +799,32 @@ actor RealtimeStreamManager {
     ]
     private static let zhCutAfter: Set<String> = ["了", "吗", "呢", "吧"]
 
+    // Speed-first simultaneous-interpretation tuning. Lower values commit earlier:
+    // shorter latency, higher risk of locking in a misrecognized unit.
+    private static let liveGuardWords = 1          // trailing words left uncommitted (EN)
+    private static let liveGuardCJKChars = 2       // trailing chars left uncommitted (JA/ZH)
+    private static let livePunctMinIndex = 1       // min unit index for a punctuation commit (EN)
+    private static let liveBoundaryMinUnits = 3    // min units before scanning boundary words (EN)
+    private static let liveBoundaryScanStart = 1   // boundary word scan start index (EN)
+    private static let liveFallbackMinUnits = 6    // min units before a forced commit (EN)
+    private static let liveCJKPunctMinIndex = 3
+    private static let liveCJKBoundaryMinUnits = 8
+    private static let liveCJKScanStart = 5
+    private static let liveCJKFallbackMinUnits = 12
+    private static let liveInterimDebounceNs: UInt64 = 15_000_000
+    private static let liveKeepWarmNs: UInt64 = 25_000_000_000
+    private static let liveCJKInterimMinChars = 3  // 1-2 char CJK tails translate to noise
+
     private static func shouldTranslateInterim(_ text: String, isCJKNoSpace: Bool) -> Bool {
+        guard Self.hasTranslatableContent(text) else { return false }
         if isCJKNoSpace {
-            return text.count >= 2
+            return text.count >= Self.liveCJKInterimMinChars
         }
         let words = text.split(whereSeparator: \.isWhitespace)
         if words.count >= 2 { return true }
         guard let first = words.first else { return false }
         let lower = first.trimmingCharacters(in: .punctuationCharacters).lowercased()
-        return first.count >= 5 && !liveInterimStopwords.contains(lower)
+        return first.count >= 3 && !liveInterimStopwords.contains(lower)
     }
 
     private static func isCJKNoSpaceLanguage(_ lang: String) -> Bool {
@@ -819,6 +855,16 @@ actor RealtimeStreamManager {
 
     private static func normalizeAnchorUnit(_ unit: String) -> String {
         unit.trimmingCharacters(in: .punctuationCharacters).lowercased()
+    }
+
+    private static func isPunctuationOnlyUnit(_ unit: String) -> Bool {
+        let stripped = unit.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !stripped.isEmpty else { return true }
+        return stripped.allSatisfy { livePunctuationSet.contains($0) }
+    }
+
+    private static func hasTranslatableContent(_ text: String) -> Bool {
+        text.contains { $0.isLetter || $0.isNumber }
     }
 
     private static func resolveCommittedStartIndex(
@@ -879,12 +925,18 @@ actor RealtimeStreamManager {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let isCJKNoSpace = Self.isCJKNoSpaceLanguage(session.liveNormalizedLang)
         let units = Self.splitLiveUnits(trimmed, isCJKNoSpace: isCJKNoSpace)
-        let startIdx = Self.resolveCommittedStartIndex(
+        var startIdx = Self.resolveCommittedStartIndex(
             units: units,
             committedCount: session.liveCommittedUnits,
             anchor: session.liveCommittedTailAnchor,
             isCJKNoSpace: isCJKNoSpace
         )
+        // A segment never starts with punctuation, but after a final resets the
+        // committed state the previous sentence's closing mark leaks into the head
+        // of the next segment and shows up as ".내일은" in the translation.
+        while startIdx < units.count, Self.isPunctuationOnlyUnit(units[startIdx]) {
+            startIdx += 1
+        }
         var remaining = Array(units[startIdx...])
 
         if isFinal {
@@ -907,7 +959,7 @@ actor RealtimeStreamManager {
         // Volatile word-by-word update: CMT/SASST-inspired monotonic clause-boundary micro-commit.
         var commitCount = 0
         if !isCJKNoSpace {
-            let guardCount = 1
+            let guardCount = Self.liveGuardWords
             let safeEnd = max(0, remaining.count - guardCount)
             var lastPunctIdx: Int? = nil
             for idx in 0..<remaining.count {
@@ -915,11 +967,11 @@ actor RealtimeStreamManager {
                     lastPunctIdx = idx
                 }
             }
-            if let idx = lastPunctIdx, idx >= 2 {
+            if let idx = lastPunctIdx, idx >= Self.livePunctMinIndex {
                 commitCount = idx + 1
-            } else if remaining.count >= 5 && safeEnd > 3 {
+            } else if remaining.count >= Self.liveBoundaryMinUnits && safeEnd > Self.liveBoundaryScanStart {
                 var bestBoundary: Int? = nil
-                for idx in 3..<safeEnd {
+                for idx in Self.liveBoundaryScanStart..<safeEnd {
                     let stem = remaining[idx].trimmingCharacters(in: .punctuationCharacters).lowercased()
                     if Self.liveEnglishBoundaryWords.contains(stem) {
                         bestBoundary = idx
@@ -927,14 +979,14 @@ actor RealtimeStreamManager {
                 }
                 if let boundaryIdx = bestBoundary {
                     commitCount = boundaryIdx
-                } else if remaining.count >= 8 {
+                } else if remaining.count >= Self.liveFallbackMinUnits {
                     commitCount = remaining.count - guardCount
                 }
-            } else if remaining.count >= 8 {
+            } else if remaining.count >= Self.liveFallbackMinUnits {
                 commitCount = remaining.count - guardCount
             }
         } else {
-            let guardCount = 2
+            let guardCount = Self.liveGuardCJKChars
             let safeEnd = max(0, remaining.count - guardCount)
             var lastPunctIdx: Int? = nil
             for idx in 0..<remaining.count {
@@ -942,12 +994,12 @@ actor RealtimeStreamManager {
                     lastPunctIdx = idx
                 }
             }
-            if let idx = lastPunctIdx, idx >= 4 {
+            if let idx = lastPunctIdx, idx >= Self.liveCJKPunctMinIndex {
                 commitCount = idx + 1
-            } else if remaining.count >= 12 && safeEnd > 6 {
+            } else if remaining.count >= Self.liveCJKBoundaryMinUnits && safeEnd > Self.liveCJKScanStart {
                 let isJa = session.liveNormalizedLang.lowercased().hasPrefix("ja")
                 var bestBoundary: Int? = nil
-                for idx in 6..<safeEnd {
+                for idx in Self.liveCJKScanStart..<safeEnd {
                     if isJa {
                         if Self.jaPostParticles.contains(remaining[idx]),
                            idx + 1 < remaining.count,
@@ -964,10 +1016,10 @@ actor RealtimeStreamManager {
                 }
                 if let boundaryIdx = bestBoundary {
                     commitCount = boundaryIdx
-                } else if remaining.count >= 22 {
+                } else if remaining.count >= Self.liveCJKFallbackMinUnits {
                     commitCount = remaining.count - guardCount
                 }
-            } else if remaining.count >= 22 {
+            } else if remaining.count >= Self.liveCJKFallbackMinUnits {
                 commitCount = remaining.count - guardCount
             }
         }
@@ -1007,7 +1059,7 @@ actor RealtimeStreamManager {
                     session.liveInterimDebounceTask?.cancel()
                     let sid = session.id
                     session.liveInterimDebounceTask = Task {
-                        try? await Task.sleep(nanoseconds: 30_000_000)
+                        try? await Task.sleep(nanoseconds: Self.liveInterimDebounceNs)
                         guard !Task.isCancelled else { return }
                         await self.flushDebouncedInterim(sessionId: sid)
                     }
@@ -1150,106 +1202,213 @@ actor RealtimeStreamManager {
         session.pendingFinalSegmentIds.insert(segmentId)
         session.pendingFinalCount += 1
 
+        guard Self.hasTranslatableContent(trimmed) else {
+            finishFinal(sessionId: session.id, segmentId: segmentId, result: nil)
+            return
+        }
+
+        session.livePendingFinals.append((segmentId: segmentId, text: trimmed))
+
+        // One drain loop per session. While it runs, later finals only queue up and
+        // are translated together in the next batch instead of waiting behind each other.
+        guard !session.liveFinalBatchRunning else { return }
+        session.liveFinalBatchRunning = true
+
         let previous = session.liveFinalTask
         let sessionId = session.id
+        let task = Task {
+            await previous?.value
+            await self.drainLiveFinals(sessionId: sessionId)
+        }
+        session.liveFinalTask = task
+    }
+
+    private func drainLiveFinals(sessionId: String) async {
+        while let session = sessions[sessionId], !session.cancelled {
+            let batch = session.livePendingFinals
+            guard !batch.isEmpty else { break }
+            session.livePendingFinals.removeAll(keepingCapacity: true)
+
+            let outcomes = await translateLiveBatch(session: session, texts: batch.map(\.text))
+            for (item, outcome) in zip(batch, outcomes) {
+                let result = makeLiveFinalResult(
+                    text: item.text,
+                    sourceLang: session.liveNormalizedLang,
+                    appState: session.liveAppState,
+                    outcome: outcome
+                )
+                finishFinal(sessionId: sessionId, segmentId: item.segmentId, result: result)
+            }
+        }
+        sessions[sessionId]?.liveFinalBatchRunning = false
+    }
+
+    private func translateLiveBatch(session: SessionState, texts: [String]) async -> [LiveTranslationOutcome] {
         let sourceLang = session.liveNormalizedLang
         let target = session.target
         let appState = session.liveAppState
-        let cacheKey = Self.liveCacheKey(trimmed)
 
-        var cachedOutcome: LiveTranslationOutcome? = nil
-        var inFlightTask: Task<LiveTranslationOutcome, Never>? = nil
-
-        if let target,
-           cacheKey == session.liveCachedKey,
-           target == session.liveCachedTarget,
-           let hit = session.liveCachedOutcome {
-            cachedOutcome = hit
-            session.liveCachedKey = ""
-            session.liveCachedOutcome = nil
-        } else if let target,
-                  cacheKey == session.liveInFlightKey,
-                  target == session.liveInFlightTarget,
-                  let sharedTask = session.liveInFlightTask {
-            inFlightTask = sharedTask
+        guard let target else {
+            return texts.map { _ in
+                LiveTranslationOutcome(
+                    translatedText: nil,
+                    targetLanguage: nil,
+                    translateMs: nil,
+                    translationError: nil,
+                    availableMemoryMB: NetworkUtils.availableMemoryMB()
+                )
+            }
         }
 
-        let task = Task {
-            await previous?.value
-            var translated: String? = nil
-            var resolvedTarget: String? = target
-            var trMs: Int? = nil
-            var trErr: String? = nil
-            var memMB = NetworkUtils.availableMemoryMB()
+        if texts.count == 1 {
+            let outcome = await translateLiveSingle(
+                session: session,
+                text: texts[0],
+                source: sourceLang,
+                target: target,
+                appState: appState
+            )
+            return [outcome]
+        }
 
-            if let hit = cachedOutcome {
-                translated = hit.translatedText
-                resolvedTarget = hit.targetLanguage ?? target
-                trMs = 0
-                trErr = hit.translationError
-                memMB = hit.availableMemoryMB
-            } else if let sharedTask = inFlightTask {
-                let hit = await sharedTask.value
-                if hit.translationError == nil, let textHit = hit.translatedText, !textHit.isEmpty {
-                    translated = textHit
-                    resolvedTarget = hit.targetLanguage ?? target
-                    trMs = 0
-                    memMB = hit.availableMemoryMB
-                } else if let target {
-                    do {
-                        let tr = try await self.translationService.translate(
-                            text: trimmed,
-                            source: sourceLang,
-                            target: target,
-                            appState: appState
-                        )
-                        translated = tr.translatedText
-                        resolvedTarget = tr.targetLanguage
-                        trMs = tr.elapsedMs
-                        memMB = tr.availableMemoryMB
-                    } catch {
-                        trErr = error.localizedDescription
-                    }
-                }
-            } else if let target {
-                do {
-                    let tr = try await self.translationService.translate(
-                        text: trimmed,
-                        source: sourceLang,
-                        target: target,
-                        appState: appState
+        // Fragments that piled up while a request was in flight go out as one
+        // newline-joined call: one round trip instead of N, and each fragment keeps
+        // the context of its neighbours, which short fragments lose on their own.
+        do {
+            let tr = try await translationService.translate(
+                text: texts.joined(separator: "\n"),
+                source: sourceLang,
+                target: target,
+                appState: appState
+            )
+            let parts = tr.translatedText
+                .split(separator: "\n", omittingEmptySubsequences: true)
+                .map { $0.trimmingCharacters(in: .whitespaces) }
+                .filter { !$0.isEmpty }
+
+            if parts.count == texts.count {
+                return parts.map { part in
+                    LiveTranslationOutcome(
+                        translatedText: part,
+                        targetLanguage: tr.targetLanguage,
+                        translateMs: tr.elapsedMs,
+                        translationError: nil,
+                        availableMemoryMB: tr.availableMemoryMB
                     )
-                    translated = tr.translatedText
-                    resolvedTarget = tr.targetLanguage
-                    trMs = tr.elapsedMs
-                    memMB = tr.availableMemoryMB
-                } catch {
-                    trErr = error.localizedDescription
                 }
             }
-
-            let result = ASRRunResult(
-                ok: true,
-                engine: "apple",
-                text: trimmed,
-                elapsedMs: trMs ?? 0,
-                asrMs: 0,
-                translateMs: trMs,
-                translatedText: translated,
-                targetLanguage: resolvedTarget,
-                translationError: trErr,
-                audioSec: 0,
-                rtfx: 0,
-                language: sourceLang,
-                appState: appState,
-                availableMemoryMB: memMB,
-                thermalState: NetworkUtils.thermalStateName(),
-                source: "stream_live_final",
-                error: nil
-            )
-            self.finishFinal(sessionId: sessionId, segmentId: segmentId, result: result)
+        } catch {
+            // Line structure lost or the batch call failed: translate one by one.
         }
-        session.liveFinalTask = task
+
+        var outcomes: [LiveTranslationOutcome] = []
+        outcomes.reserveCapacity(texts.count)
+        for text in texts {
+            let outcome = await translateLiveSingle(
+                session: session,
+                text: text,
+                source: sourceLang,
+                target: target,
+                appState: appState
+            )
+            outcomes.append(outcome)
+        }
+        return outcomes
+    }
+
+    private func translateLiveSingle(
+        session: SessionState,
+        text: String,
+        source: String,
+        target: String,
+        appState: String
+    ) async -> LiveTranslationOutcome {
+        let cacheKey = Self.liveCacheKey(text)
+
+        if cacheKey == session.liveCachedKey,
+           target == session.liveCachedTarget,
+           let hit = session.liveCachedOutcome {
+            session.liveCachedKey = ""
+            session.liveCachedOutcome = nil
+            return LiveTranslationOutcome(
+                translatedText: hit.translatedText,
+                targetLanguage: hit.targetLanguage ?? target,
+                translateMs: 0,
+                translationError: hit.translationError,
+                availableMemoryMB: hit.availableMemoryMB
+            )
+        }
+
+        if cacheKey == session.liveInFlightKey,
+           target == session.liveInFlightTarget,
+           let sharedTask = session.liveInFlightTask {
+            let hit = await sharedTask.value
+            if hit.translationError == nil, let textHit = hit.translatedText, !textHit.isEmpty {
+                return LiveTranslationOutcome(
+                    translatedText: textHit,
+                    targetLanguage: hit.targetLanguage ?? target,
+                    translateMs: 0,
+                    translationError: nil,
+                    availableMemoryMB: hit.availableMemoryMB
+                )
+            }
+        }
+
+        do {
+            let tr = try await translationService.translate(
+                text: text,
+                source: source,
+                target: target,
+                appState: appState
+            )
+            return LiveTranslationOutcome(
+                translatedText: tr.translatedText,
+                targetLanguage: tr.targetLanguage,
+                translateMs: tr.elapsedMs,
+                translationError: nil,
+                availableMemoryMB: tr.availableMemoryMB
+            )
+        } catch {
+            return LiveTranslationOutcome(
+                translatedText: nil,
+                targetLanguage: target,
+                translateMs: nil,
+                translationError: error.localizedDescription,
+                availableMemoryMB: NetworkUtils.availableMemoryMB()
+            )
+        }
+    }
+
+    private func makeLiveFinalResult(
+        text: String,
+        sourceLang: String,
+        appState: String,
+        outcome: LiveTranslationOutcome
+    ) -> ASRRunResult {
+        ASRRunResult(
+            ok: true,
+            engine: "apple",
+            text: text,
+            elapsedMs: outcome.translateMs ?? 0,
+            asrMs: 0,
+            translateMs: outcome.translateMs,
+            translatedText: outcome.translatedText,
+            targetLanguage: outcome.targetLanguage,
+            translationError: outcome.translationError,
+            audioSec: 0,
+            rtfx: 0,
+            language: sourceLang,
+            appState: appState,
+            availableMemoryMB: outcome.availableMemoryMB,
+            thermalState: NetworkUtils.thermalStateName(),
+            source: "stream_live_final",
+            error: nil
+        )
+    }
+
+    private func isSessionAlive(_ sessionId: String) -> Bool {
+        guard let session = sessions[sessionId] else { return false }
+        return !session.cancelled
     }
 
     private func pruneExpiredSessions() {

@@ -189,7 +189,7 @@ const MAX_ROLLING_LINES = 14;
 
 function getReadingSpeed() {
   const raw = Number(ui.readingSpeed?.value);
-  if (!Number.isFinite(raw)) return 1.2;
+  if (!Number.isFinite(raw)) return 1.6;
   return Math.max(0.5, Math.min(4.0, Math.round(raw * 10) / 10));
 }
 
@@ -225,7 +225,7 @@ function computeLineDurationMs(lineText, queueLen, visibleLines) {
     ms *= 0.82;
   }
 
-  return Math.max(320, Math.min(2600, Math.round(ms)));
+  return Math.max(180, Math.min(1800, Math.round(ms)));
 }
 
 function clearRollingQueue() {
@@ -265,7 +265,7 @@ function scheduleNextRollingStep(preserveStart = false) {
     : (showLiveSlot ? 3 : 4);
   const currentLine = state.rollingQueue[0];
   const baseMs = computeLineDurationMs(currentLine, state.rollingQueue.length, visibleMax);
-  const holdMs = state.rollingQueue.length === 1 ? Math.max(Math.round(baseMs * 1.4), 2200) : baseMs;
+  const holdMs = state.rollingQueue.length === 1 ? Math.max(Math.round(baseMs * 1.15), 800) : baseMs;
 
   if (!preserveStart || !state.rollingLineStartMs) {
     state.rollingLineStartMs = Date.now();
@@ -348,14 +348,15 @@ function clearVadHudTimer() {
 }
 
 function scheduleVadHudRender() {
-  if (ui.captionFlow?.value === 'rolling' && state.rollingQueue.length > 0) {
+  const rollingBusy = ui.captionFlow?.value === 'rolling' && state.rollingQueue.length > 0;
+  if (rollingBusy && !state.liveInterimTranslated) {
     return;
   }
   clearVadHudTimer();
   state.vadHudTimer = setTimeout(() => {
     state.vadHudTimer = null;
     void renderHud();
-  }, 350);
+  }, 150);
 }
 
 async function renderHud() {

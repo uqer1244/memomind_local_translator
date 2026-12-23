@@ -248,4 +248,20 @@ actor AppleTranslationService {
             }
         }
     }
+
+    /// Pay the pair's cold-start cost before the first live caption needs it.
+    /// On device the first translate after an idle period takes 2-3s, which is
+    /// longer than the whole commit pipeline, so streaming sessions warm up front.
+    func warm(source: String?, target: String, appState: String) async {
+        let targetId = Self.normalizeLanguageIdentifier(target) ?? "ko"
+        let sourceId = Self.normalizeLanguageIdentifier(source) ?? "en"
+        _ = try? await translate(
+            text: Self.warmupText,
+            source: sourceId,
+            target: targetId,
+            appState: appState
+        )
+    }
+
+    private static let warmupText = "ok"
 }

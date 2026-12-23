@@ -60,6 +60,10 @@ MemoMind One 스마트 안경을 위한 온디바이스 다국어 음성 인식(
 - 단조(monotonic) 절 경계 마이크로 커밋: 문장 끝까지 기다리지 않고 의미 단위(영어 접속·전치 경계, 일본어 조사, 중국어 구두점·절 경계)로 즉시 확정
 - 앵커 기반 접두사 매칭: `isFinal` 시 앞 단어 수정으로 인한 중복 출력 방지
 - 번역 캐시 및 진행 중 `Task` 공유: 실시간(`interim`)과 확정(`final`) 문장이 일치할 때 중복 번역을 생략해 `캐시 0ms` 반환
+- 번역 세션 워밍업: `/stream/start` 시점에 언어쌍 `TranslationSession`을 먼저 데우고, 세션이 유지되는 동안 25초마다 갱신해 45초 유휴 뒤 다시 발생하던 첫 자막 2~3초 지연을 차단
+- 확정 문장 배치 번역: 이전 요청 대기 중 쌓인 `final` 조각을 줄바꿈으로 이어 한 번에 번역하고, 응답 줄 수가 맞지 않거나 실패하면 조각별 순차 번역으로 폴백 (직렬 대기 제거, 짧은 조각에 인접 문맥 반영)
+- 문장부호 정리: 세그먼트 머리에 남은 이전 문장 종결부호를 제거하고, 번역할 내용이 없는 `final`은 이벤트를 내보내지 않음
+- 커밋 임계값 상수화: 영어 `liveFallbackMinUnits = 6`, 일본어·중국어 `liveGuardCJKChars = 2` / `liveCJKPunctMinIndex = 3` / `liveCJKBoundaryMinUnits = 8` / `liveCJKScanStart = 5`, 실시간 번역 최소 `liveCJKInterimMinChars = 3`
 - `SenseVoice` / `Qwen3` 경로: 적응형 에너지 VAD(`vDSP_rmsqv`, 20ms 프레임, 300ms 프리롤)와 `대화`(0.7초 무음 확정) / `강의·회의`(1.2초 무음 확정) 프리셋 유지
 
 ### MemoMind One 3-Zone HUD
@@ -102,6 +106,23 @@ MemoMind One 스마트 안경을 위한 온디바이스 다국어 음성 인식(
 | `speech` | 1,225ms | 2,130ms | — | — | 약 1.0초 주기 배치 출력 |
 
 ※ iPhone 16 Pro · `en_long.wav` (5.93초, Samantha TTS) · 100ms PCM16 청크 스트리밍 · `appState: background` · `bgLocationActive: true`
+※ 번역 열(`첫 실시간 번역`, `첫 확정 번역`)은 워밍업·배치 번역 적용 전 측정값이다. 원문 인식 열은 현재도 유효하다.
+
+### 실시간 번역 지연 (워밍업·배치 번역 적용 후)
+
+| 시나리오 | 첫 `interim` (번역) | 첫 `final` (번역) |
+| --- | ---: | ---: |
+| EN → KO, 콜드 (앱 재실행 직후) | 2,437ms (1,532ms) | 3,232ms (584ms) |
+| EN → KO, 정상 | 1,212ms (267ms) | 2,803ms (816ms) |
+| JA → KO | 1,494ms (412ms) | 1,824ms (0ms, 캐시) |
+| 60초 무음 뒤 첫 번역 | — | 524ms (적용 전 2,577ms) |
+
+- 개선 전(동일 하니스, 이전 빌드): EN 콜드 첫 `interim` 3,637ms (번역 2,801ms), 첫 `final` 3,961ms (번역 2,481ms) · JA 첫 `interim` 1,943ms (번역 583ms), 첫 `final` 2,280ms (번역 262ms)
+- 배치 경로 확인: 3배속으로 밀어 넣은 실행에서 `final` 6개가 단일 요청(1,136~1,141ms 공유)으로 처리됐고, 인접 문맥이 반영돼 `over the lazy dog` → "게으른 개 위에"로 개선됐다 (조각 단독 번역 시 "게으른 사람 위에")
+- 청크 왕복: 4회 실행 모두 150ms 초과 0건(최대 106~131ms, 평균 25~34ms). 이전 빌드에서는 회당 3~5건의 1.0~1.3초 스톨이 있었다
+
+※ iPhone 16 Pro · Tailscale 경유 · `engine: apple` / `appleMode: dictation` · `profile: conversation` · `interimEnabled: true` · 100ms PCM16 청크 · 합성 음성 `en_long.pcm` (8.15초, Samantha TTS) / `ja_long.pcm` (8.62초, Kyoko TTS) · 2026-12-23 측정
+※ 개선 후 수치는 앱을 재실행한 직후 `appState: active`(포그라운드)에서, 개선 전 수치는 `appState: background`에서 측정했다. 같은 앱 상태에서의 비교는 미검증이다.
 
 ### 3종 STT + Apple 오프라인 번역 (`2nd warm`)
 
@@ -158,6 +179,7 @@ MemoMind One 스마트 안경을 위한 온디바이스 다국어 음성 인식(
 
 - 장시간 야외 이동 시 `여행 기록 · 25m` 모드의 배터리 소모 및 GPS 경로 정밀도
 - Desktop Studio 워크스페이스 자동 탐색·매칭 및 QR 설치 E2E
+- 워밍업·배치 번역 경로의 `appState: background` 상태 재측정, 10분 이상 장시간 세션, 25초 워밍업이 실제 발화 번역과 겹칠 때의 간섭
 
 ## 라이선스 및 서드파티 고지
 
