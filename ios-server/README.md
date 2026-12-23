@@ -63,15 +63,6 @@ MemoMind One 스마트 안경용 온디바이스 다국어 음성 인식(ASR) �
 
 ※ `en.wav`(4.12s) + 무음 1.2s + `ja.wav`(3.17s) + 무음 1.2s = 총 9.69초 (200ms PCM16 청크 49개) · 전체 완료 10.00초 · `appState: background` · `bgLocationActive: true`
 
-### 백그라운드 GPS Keep-Alive 대조 관찰
-
-| 조건 | 응답 결과 | 해석 |
-| --- | --- | --- |
-| Xcode 디버거 연결 + GPS OFF | `HTTP 200` | 디버거 연결 중 iOS가 백그라운드 중단을 비활성화하는 착시 |
-| 디버거 해제 + GPS OFF (1분 이상 대기) | `Connection refused` (`HTTP 000`) | 프로세스와 소켓 동결 확인 |
-| 디버거 해제 + GPS OFF (직후 유예시간 내) | 첫 `/health`만 `HTTP 200`, 0.5초 뒤 `/transcribe`는 `Connection reset by peer`, 직후 `/health`는 6초 타임아웃 | 백그라운드 유예시간 종료 시점에 프로세스 동결 확인 |
-| 디버거 해제 + GPS ON (8분 연속 유지) | `HTTP 200` 및 백그라운드 3종 엔진 핫스왑·추론 성공 | `uptime 489초`, 발열 `nominal` |
-
 ## HTTP API
 
 기본 포트는 `18649`이며 CORS(`Access-Control-Allow-Origin: *`)를 허용한다.

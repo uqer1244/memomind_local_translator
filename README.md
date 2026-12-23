@@ -91,15 +91,6 @@ MemoMind One 스마트 안경을 위한 온디바이스 다국어 음성 인식(
 
 동일 조건 `Qwen3-ASR 0.6B` 경합 개선 후 포그라운드 기준 말끝→확정은 `seg=1` `2,220ms`, `seg=2` `2,363ms`였다.
 
-### 백그라운드 GPS Keep-Alive 대조 관찰
-
-| 조건 | 응답 결과 | 해석 |
-| --- | --- | --- |
-| Xcode 디버거 연결 + GPS OFF | `HTTP 200` | 디버거 연결 중 iOS 백그라운드 중단 비활성화 착시 |
-| 디버거 해제 + GPS OFF (1분 이상 대기) | `Connection refused` (`HTTP 000`) | 프로세스·소켓 동결 확인 |
-| 디버거 해제 + GPS OFF (직후 유예시간 내) | 첫 `/health`만 `HTTP 200`, 이후 `Connection reset by peer` 및 6초 타임아웃 | 유예시간 종료 시점 동결 확인 |
-| 디버거 해제 + GPS ON (8분 연속 유지) | `HTTP 200` 및 백그라운드 3종 엔진 핫스왑·추론 성공 | `uptime 489초`, 발열 `nominal` |
-
 ## 제약 사항 및 미검증 항목
 
 ### 확인된 제약
