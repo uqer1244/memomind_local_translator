@@ -1,6 +1,6 @@
-# MemoASRLocalSpike
+# MemoLocal (`MemoASRLocalSpike`)
 
-MemoMind One 스마트 안경용 온디바이스 다국어 음성 인식(ASR) 및 오프라인 번역 로컬 서버다. iPhone 16 Pro 백그라운드에서 `SenseVoiceSmall INT8`, `Apple STT`, `Qwen3-ASR 0.6B` 3종 엔진 전환, Apple 내장 오프라인 번역, 로컬 HTTP 서버, Dynamic Island 및 잠금화면 Live Activity를 동작시키는 앱이다.
+MemoMind One 스마트 안경용 온디바이스 다국어 음성 인식(ASR) 및 오프라인 번역 로컬 서버다. iPhone 백그라운드에서 `Apple STT`(연속 스트리밍), `SenseVoiceSmall INT8`, `Qwen3-ASR 0.6B` 3종 엔진 전환, Apple 내장 오프라인 번역, 로컬 HTTP 서버, Dynamic Island 및 잠금화면 Live Activity, 번역 기록, 여행 지도를 제공한다.
 
 연동 Web 플러그인 문서는 [web-plugin README](../web-plugin/README.md)에 있다.
 
@@ -8,29 +8,45 @@ MemoMind One 스마트 안경용 온디바이스 다국어 음성 인식(ASR) �
 
 ```text
 안경 마이크 (Opus 16kHz)
-  → MemoMind iOS 앱 (Web 플러그인 local-translator v0.2.0)
-  → http://127.0.0.1:18649 (MemoASRLocalSpike)
-  → STT 3종 선택 (SenseVoiceSmall INT8 / Apple STT / Qwen3-ASR 0.6B) + Apple Translation (오프라인 데몬)
-  → GRAY_4 / LZ4 프레임
-  → web_bridge.gmp (안경 HUD) + Dynamic Island / 잠금화면 Live Activity
+  → MemoMind iOS 앱 (Web 플러그인 local-translator v0.2.6)
+  → http://127.0.0.1:18649 (MemoLocal / MemoASRLocalSpike)
+  → STT 3종 선택 (Apple STT / SenseVoiceSmall INT8 / Qwen3-ASR 0.6B)
+  → Apple Translation (오프라인 데몬, 완료·진행 중 Task 캐시 공유)
+  → 3-Zone GRAY_4 / LZ4 프레임
+  → web_bridge.gmp (안경 HUD) + Dynamic Island / 잠금화면 Live Activity + 번역 기록 / 여행 지도
 ```
+
+## 화면 예시
+
+| 서버 | 번역 기록 | 여행 지도 |
+| :---: | :---: | :---: |
+| <img src="../docs/images/ios-server-light.png" alt="MemoLocal 서버 탭" width="220" /> | <img src="../docs/images/ios-history-light.png" alt="MemoLocal 번역 기록 탭" width="220" /> | <img src="../docs/images/ios-travel-map-light.png" alt="MemoLocal 여행 지도 탭" width="220" /> |
+
+※ iPhone 18 Pro 시뮬레이터 데모 데이터 기준
 
 ## 핵심 구현 및 선택 근거
 
-- 외부 SwiftPM 의존성 0개 구성 (`CoreML`, `Accelerate`, `AVFoundation`, `Speech`, `Translation`, `NaturalLanguage`, `CoreLocation`, `Network`, `ActivityKit`, `WidgetKit`, `SwiftUI`)
-- 음성 인식 엔진 3종 선택 지원: `sensevoice` (`SenseVoiceSmall INT8` CoreML ANE), `apple` (iOS 26 `SpeechAnalyzer`), `qwen` (`Qwen3-ASR 0.6B` CoreML ANE)
-- Xcode 27.2의 SwiftPM 태그 해석 오류로 외부 패키지 의존을 제거하고 전처리, 토크나이저, CoreML 추론을 직접 구현
-- MLX와 Metal GPU 명령은 iOS 백그라운드에서 실행되지 않아(`BackgroundExecutionNotPermitted`) CoreML 모델은 `.cpuAndNeuralEngine`, 전처리·임베딩은 `.cpuOnly`로 고정
-- 오프라인 번역은 iOS 26 이상 `TranslationSession(installedSource:target:)`으로 시스템 데몬에서 처리해 앱 RAM 추가 점유 없이 실행
-- 모니터링 대상 언어쌍 10종 (`en`, `ja`, `zh-Hans`, `es`, `fr`, `de`, `it`, `pt`, `ru`, `ar` → `ko`)
-- 입력 오디오 포맷: WAV(`RIFF`), PCM16 LE, `GMOP` 프레이밍 16kHz 모노 Opus(`"GMOP"` 4바이트 매직 + `[u16be 길이 + 패킷]` 반복)
-- `GMOP` Opus 디코딩은 외부 C 라이브러리 없이 CoreAudio `AVAudioConverter(kAudioFormatOpus)`로 처리
-- 실시간 스트리밍 세션은 `RealtimeStreamManager`가 영구 `AVAudioConverter` 디코더, `vDSP_rmsqv` 기반 적응형 에너지 VAD, 비차단 임시 추론(확정 대기·완료 시 번역 스킵) 및 직렬 확정 추론 큐를 관리
-- Dynamic Island와 잠금화면 Live Activity는 Apple HIG 기준 concentric 패딩, `.keylineTint`, 라이트/다크 및 AOD(`isLuminanceReduced`) 모드를 적용
-- 상태 표기 흐름: `로딩전` → `로딩중` → `대기중` → `녹음중` / `처리중` → `처리완료 · 대기중` / `오류`
-- 잠금화면 카드에 최근 번역 결과 최대 3건 표시
+- 외부 SwiftPM 의존성 0개 구성 (`CoreML`, `Accelerate`, `AVFoundation`, `Speech`, `Translation`, `NaturalLanguage`, `CoreLocation`, `MapKit`, `Network`, `ActivityKit`, `WidgetKit`, `SwiftUI`)
+- `Apple STT` 연속 스트리밍: `DictationTranscriber([.volatileResults, .frequentFinalization])` 기본(`dictation`) 및 `SpeechTranscriber([.volatileResults, .fastResults])`(`speech`) 선택, 영구 `AVAudioConverter`로 100ms 청크 연속 입력(`.noDataNow` 반환)
+- 절 경계 마이크로 커밋 및 앵커 기반 중복 방지: `isFinal` 시 앞 단어 수정으로 인한 중복 출력 방지
+- 번역 캐시 및 진행 중 `Task` 공유: 실시간(`interim`)과 확정(`final`) 문장이 일치할 때 중복 번역을 생략해 `캐시 0ms` 반환
+- `SenseVoiceSmall INT8` 및 `Qwen3-ASR 0.6B`: MLX와 Metal GPU 명령이 iOS 백그라운드에서 실행되지 않아(`BackgroundExecutionNotPermitted`) CoreML 모델은 `.cpuAndNeuralEngine`, 전처리·임베딩은 `.cpuOnly`로 고정
+- 오프라인 번역: iOS 26 이상 `TranslationSession(installedSource:target:)`으로 시스템 데몬에서 처리해 앱 RAM 추가 점유 없이 실행 (모니터링 대상 언어쌍 10종: `en`, `ja`, `zh-Hans`, `es`, `fr`, `de`, `it`, `pt`, `ru`, `ar` → `ko`)
+- 입력 오디오 포맷: WAV(`RIFF`), PCM16 LE, `GMOP` 프레이밍 16kHz 모노 Opus(`"GMOP"` 4바이트 매직 + `[u16be 길이 + 패킷]` 반복, CoreAudio `AVAudioConverter(kAudioFormatOpus)` 디코딩)
+- 3탭 앱 UI: `서버`(2×2 상태·토글 타일, 확정/LIVE 구분 자막 모니터, 접이식 언어팩·진단 테스트, 로그 필터), `번역 기록`(검색·언어쌍 칩·날짜 그룹·Markdown 내보내기), `여행 지도`(`MapKit` 이중 스트로크 경로·50m 스팟 클러스터링·전체 화면 보기·GPX 1.1 내보내기)
+- Dynamic Island 및 잠금화면 Live Activity: Apple HIG 기준 적응형 투명 카드, 시맨틱 상태 색상, AOD(`isLuminanceReduced`) 대응, Expanded 좌상단 2줄 헤더(`상태` + `GPS`/경고 배지)로 긴 자막 시 하단 잘림 방지, Xcode `#Preview` 4종 포함
+- 시뮬레이터 전용(`#if targetEnvironment(simulator)`) 데모 로더 및 `-ui-demo` / `-ui-demo-phase` / `-ui-tab` 런치 인자 지원 (실기기 빌드 미포함)
 
 ## 백그라운드 실측 결과
+
+### `Apple STT` 연속 스트리밍 모드 비교 (`Dictation` vs `Speech`)
+
+| 모드 (`appleMode`) | 첫 원문 단어 | 첫 원문 확정 | 첫 실시간 번역 | 첫 확정 번역 | 출력 특성 |
+| --- | ---: | ---: | ---: | ---: | --- |
+| **`dictation`** (기본) | **725ms** | **1,827ms** | **1,634ms** | **2,543ms** | 0.1~0.3초 단위 연속 출력 |
+| `speech` | 1,225ms | 2,130ms | — | — | 약 1.0초 주기 배치 출력 |
+
+※ iPhone 16 Pro · `en_long.wav` (5.93초, Samantha TTS) · 100ms PCM16 청크 스트리밍 · `appState: background` · `bgLocationActive: true`
 
 ### 3종 STT + Apple 오프라인 번역 (`2nd warm`)
 
@@ -53,23 +69,6 @@ MemoMind One 스마트 안경용 온디바이스 다국어 음성 인식(ASR) �
 
 ※ iPhone 16 Pro · Xcode 디버거 미연결 · `appState: background` · `bgLocationActive: true` · 발열 `nominal` · Tailscale 경유 · 16kHz 모노 WAV · Apple 오프라인 번역팩 10종
 
-관찰 내용은 다음과 같다.
-
-- `Apple STT`는 백그라운드 평균 `0.64초`(ASR `0.14초 · 27.2x` + 번역 `0.50초`)로 3종 중 가장 빠르고 여유 RAM(`3.3 GB`)이 가장 크다. 자동 언어 감지는 지원하지 않아 입력 언어를 지정해야 한다.
-- `SenseVoiceSmall INT8`은 평균 `0.89초`로 자동 언어 감지(한·영·일·중)가 필요할 때 유리하다. 한국어 원문에 SentencePiece 띄어쓰기 잔여가 있으나 번역 결과는 정상이다.
-- `Qwen3-ASR 0.6B`는 평균 `1.69초`이나 10개국어 이상 자동 감지와 원문 띄어쓰기 품질이 가장 안정적이다.
-
-### 실시간 VAD 스트리밍 (`SenseVoiceSmall INT8`, `conversation` 프로필)
-
-| 구간 | 이벤트 | ASR + 번역 | 합계 | 말끝→확정 |
-| --- | --- | ---: | ---: | ---: |
-| `seg=1` (EN → KO) | `INTERIM` | 250ms + 360ms | 610ms | — |
-| `seg=1` (EN → KO) | `FINAL` | 317ms + 603ms | 920ms | 1,023ms |
-| `seg=2` (JA → KO) | `INTERIM` | 249ms + 394ms | 643ms | — |
-| `seg=2` (JA → KO) | `FINAL` | 292ms + 481ms | 773ms | 804ms |
-
-※ `en.wav`(4.12s) + 무음 1.2s + `ja.wav`(3.17s) + 무음 1.2s = 총 9.69초 (200ms PCM16 청크 49개) · 전체 완료 10.00초 · `appState: background` · `bgLocationActive: true`
-
 ## HTTP API
 
 기본 포트는 `18649`이며 CORS(`Access-Control-Allow-Origin: *`)를 허용한다.
@@ -77,13 +76,14 @@ MemoMind One 스마트 안경용 온디바이스 다국어 음성 인식(ASR) �
 | 메서드 및 경로 | 설명 |
 | --- | --- |
 | `GET /health` | 서버·앱 상태, GPS 활성 여부, 모델 상태, 활성 엔진 및 엔진별 상태, 여유 RAM, 발열, 로컬 IP, 설치된 번역팩 목록 반환 |
-| `POST /engine` | 활성 STT 엔진 전환 (`engine`: `sensevoice` / `apple` / `qwen`, 선택적 `load`: `true`) |
+| `GET /logs` | 최근 서버 요청 로그 및 최근 확정 자막(`recentCaptions`) 반환 |
+| `POST /engine` | 활성 STT 엔진 전환 (`engine`: `apple` / `sensevoice` / `qwen`, 선택적 `load`: `true`) |
 | `POST /status?phase=...&label=...` | 외부 플러그인에서 Dynamic Island 상태 동기화 (`recording`, `processing`, `loading`, `ready`, `error`) |
 | `POST /transcribe?lang=...&target=...&engine=...` | WAV / PCM16 / `GMOP` Opus 바이너리 수신 후 ASR 및 선택적 번역 실행 |
 | `POST /benchmark?lang=...&target=...&engine=...` | 앱에 저장된 샘플 오디오로 ASR 및 번역 벤치마크 실행 |
 | `POST /translate` | JSON(`text`, `source`, `target`) 또는 원문 텍스트 단독 오프라인 번역 실행 |
-| `POST /stream/start` | 실시간 VAD 세션 시작 (`lang`, `target`, `profile`: `conversation` / `lecture`, `interimEnabled`, `engine`) |
-| `POST /stream/chunk?sessionId=...` | `GMOP` Opus 또는 PCM16 200ms 청크 수신, VAD 상태·RMS 및 준비된 임시/확정 자막 이벤트 반환 |
+| `POST /stream/start` | 실시간 스트리밍 세션 시작 (`lang`, `target`, `appleMode`: `dictation` / `speech`, `profile`: `conversation` / `lecture`, `interimEnabled`, `engine`) |
+| `POST /stream/chunk?sessionId=...` | `GMOP` Opus 또는 PCM16 청크 수신, VAD 상태·RMS 및 준비된 임시/확정 자막 이벤트 반환 |
 | `POST /stream/stop?sessionId=...` | 남은 발화 구간을 확정 추론까지 대기 후 세션 종료 및 최종 이벤트 반환 |
 | `POST /stream/cancel?sessionId=...` | 진행 중 실시간 세션을 즉시 취소하고 버퍼 폐기 |
 
@@ -95,7 +95,7 @@ MemoMind One 스마트 안경용 온디바이스 다국어 음성 인식(ASR) �
 - iOS 18.0 이상 실기기 (백그라운드 헤드리스 오프라인 번역 및 `Apple STT`는 iOS 26.0 이상 필요)
 - 최초 1회 모델 다운로드용 인터넷 연결 (`Qwen3-ASR`: HuggingFace 정적 파일 24개, `SenseVoiceSmall INT8`: 정적 파일 9개)
 
-다운로드된 모델과 토크나이저 파일은 앱 컨테이너의 `Application Support/MemoASRLocalSpike/` 하위에 엔진별로 저장된다.
+다운로드된 모델, 번역 기록(`translation_history_v1.json`), 여행 경로(`travel_log_v1.json`)는 앱 컨테이너의 `Application Support/MemoASRLocalSpike/` 하위에 저장된다.
 
 ### CLI 빌드
 
@@ -110,23 +110,12 @@ xcodebuild \
 
 Xcode에서 열 때는 두 타깃(`MemoASRLocalSpike`, `MemoASRLocalSpikeWidget`)의 `Signing & Capabilities`에서 본인 Apple Development Team을 선택하고 필요 시 Bundle Identifier를 변경해 빌드한다.
 
-### 앱 실행 순서
+### 시뮬레이터 실행
 
-1. 위치 권한 `항상 허용` 부여
-2. 앱 내 번역 섹션에서 사용할 Apple 오프라인 번역팩 다운로드
-3. 원하는 엔진(`SenseVoice` / `Apple STT` / `Qwen3`) 준비
-4. `Live Activity 시작` 실행
-5. 백그라운드 유지가 필요하면 `GPS 시작` 실행
-
-### curl 확인 예시
-
-```bash
-curl http://<IPHONE_IP>:18649/health
-
-curl -X POST "http://<IPHONE_IP>:18649/transcribe?engine=sensevoice&target=ko" \
-  -H "Content-Type: audio/wav" \
-  --data-binary @sample.wav
-```
+- `MemoASRLocalSpike.xcodeproj`를 열고 `iPhone 18 Pro` 등 시뮬레이터 타깃으로 실행 가능
+- 시뮬레이터 메뉴 `Features → Location`으로 여행 지도 경로 테스트 가능
+- 툴바 `sparkles` 메뉴로 데모 자막·번역 기록·여행 경로 데이터 로드 가능
+- 제약: `SpeechAnalyzer` / `TranslationSession` 온디바이스 자산은 시뮬레이터에서 제한됨
 
 ## 디렉터리 구조
 
@@ -135,29 +124,33 @@ curl -X POST "http://<IPHONE_IP>:18649/transcribe?engine=sensevoice&target=ko" \
 | 파일 | 역할 |
 | --- | --- |
 | `MemoASRLocalSpikeApp.swift` | 앱 진입점 |
-| `ContentView.swift` | 상태 뷰모델(`SpikeViewModel`) 및 3종 엔진 제어 UI |
+| `ContentView.swift` | 상태 뷰모델(`SpikeViewModel`), 3탭 네비게이션, `서버` 대시보드·엔진·언어팩·진단·로그 UI |
+| `TranslationHistoryStore.swift` | 번역 기록 로컬 JSON 영속화 및 Markdown 내보내기 |
+| `TranslationHistoryView.swift` | `번역 기록` 탭 검색·언어쌍 필터 칩·날짜 그룹·복사·삭제 UI |
+| `TravelLogStore.swift` | 이동 경로 및 50m 스팟 클러스터링 저장, 역지오코딩, GPX 1.1 내보내기 |
+| `TravelMapView.swift` | `여행 지도` 탭 `MapKit` 경로·스팟 핀·전체 화면 지도·상세 시트 UI |
 | `LocalHTTPServer.swift` | `NWListener` 기반 `:18649` HTTP 서버 및 라우팅 |
-| `ASREngine.swift` | 3종 STT 엔진 통합 액터, WAV/PCM16/`GMOP` Opus 디코딩, PCM 샘플 직접 추론 |
+| `ASREngine.swift` | 3종 STT 엔진 통합 액터, WAV/PCM16/`GMOP` Opus 디코딩 |
+| `AppleSpeechRunner.swift` | iOS 26 `DictationTranscriber` / `SpeechTranscriber` 연속 스트리밍 STT |
 | `SenseVoiceCoreMLRunner.swift` | `SenseVoiceSmall INT8` 정적 파일 9개 다운로드 및 CoreML ANE/CTC 추론 |
-| `AppleSpeechRunner.swift` | iOS 26 `SpeechAnalyzer` / `SpeechTranscriber` 온디바이스 STT |
-| `RealtimeStreamManager.swift` | 영구 Opus 디코더, 적응형 에너지 VAD, 임시/확정 자막 스케줄링 |
 | `Qwen3CoreMLRunner.swift` | 정적 모델 24개 다운로드 및 CoreML `MLState` 추론 |
 | `Qwen3MelExtractor.swift` | `Accelerate` 기반 128-bin Slaney log-mel 추출 |
 | `Qwen3Tokenizer.swift` | `Foundation` 기반 GPT-2 바이트 레벨 BPE 토크나이저 |
+| `RealtimeStreamManager.swift` | 연속 스트리밍·절 경계 커밋·앵커 중복 방지·번역 캐시 공유·VAD 스케줄링 |
 | `AppleTranslationService.swift` | `Translation.framework` 오프라인 번역 및 언어 감지 |
-| `BackgroundKeepAlive.swift` | `CLLocationManager` 3km 저전력 백그라운드 유지 및 heartbeat 타이머 |
+| `BackgroundKeepAlive.swift` | `CLLocationManager` 정밀도 모드(`절전 · 3km` / `여행 기록 · 25m`) 및 백그라운드 유지 |
 | `LiveActivityAttributes.swift` | Live Activity 상태 모델 및 최근 자막 구조체 |
-| `LiveActivityManager.swift` | ActivityKit 시작·갱신·종료 및 스로틀링 |
+| `LiveActivityManager.swift` | ActivityKit 시작·갱신·종료 및 스로틀링(`0.45s` 실시간 갱신) |
 | `AudioRecorderHelper.swift` | 벤치마크용 테스트 음성 녹음 보조 |
 | `NetworkUtils.swift` | 로컬 IPv4, 여유 메모리, 발열, 앱 상태 조회 |
-| `Info.plist` | 백그라운드 위치, 음성 인식, Live Activity, 로컬 네트워크 권한 설정 |
+| `Info.plist` | 표시 이름(`MemoLocal`), URL scheme(`memoasrspike`), 백그라운드 위치·음성·Live Activity 권한 |
 
 ### `MemoASRLocalSpikeWidget/`
 
 | 파일 | 역할 |
 | --- | --- |
 | `MemoASRLocalSpikeWidgetBundle.swift` | 위젯 번들 등록 |
-| `MemoASRLiveActivity.swift` | Dynamic Island 및 잠금화면 Live Activity UI |
+| `MemoASRLiveActivity.swift` | Dynamic Island(좌상단 2줄 헤더·하단 번역 카드), 잠금화면 Live Activity, `#Preview` 4종 |
 | `Info.plist` | 위젯 확장 설정 |
 
 ## 제약 사항 및 미검증 항목
@@ -172,11 +165,5 @@ curl -X POST "http://<IPHONE_IP>:18649/transcribe?engine=sensevoice&target=ko" \
 
 ### 미검증 항목
 
-- MemoMind iOS 앱 WebView에서 `http://127.0.0.1:18649` 접근 가능 여부 (ATS 및 로컬 네트워크 권한)
-- 실물 안경 마이크 `GMOP` Opus 입력의 디코딩 안정성 및 인식 품질
-- 실물 안경 HUD 가독성과 프레임 갱신 지연
-
-## 다음 단계
-
-- Desktop Studio를 통한 `local-translator-0.2.0.mmpkg` + `web_bridge.gmp` 실기기 설치 및 E2E 검증
-- 코어 추론·번역·서버 코드를 공유하는 macOS 타깃 추가 (`Qwen3-ASR 1.7B` 검토 포함)
+- 장시간 야외 이동 시 `여행 기록 · 25m` 모드의 배터리 소모 및 GPS 경로 정밀도
+- macOS 타깃 공유 빌드 및 `Qwen3-ASR 1.7B` 추론 성능

@@ -1,16 +1,17 @@
 # memomind_local_translator
 
-MemoMind One 스마트 안경을 위한 온디바이스 다국어 음성 인식(`SenseVoiceSmall INT8`, `Apple STT`, `Qwen3-ASR 0.6B`) 및 오프라인 번역(`Apple Translation`) 로컬 서버와 MemoMind Web 플러그인 저장소다.
+MemoMind One 스마트 안경을 위한 온디바이스 다국어 음성 인식(`Apple STT`, `SenseVoiceSmall INT8`, `Qwen3-ASR 0.6B`) 및 오프라인 번역(`Apple Translation`) 로컬 서버(`MemoLocal`)와 MemoMind Web 플러그인 저장소다.
 
 ## 전체 구조
 
 ```text
 안경 마이크 (Opus 16kHz)
-  → MemoMind iOS 앱 (Web 플러그인 local-translator v0.2.0)
-  → http://127.0.0.1:18649 (MemoASRLocalSpike)
-  → STT 3종 선택 (SenseVoiceSmall INT8 / Apple STT / Qwen3-ASR 0.6B) + Apple Translation (오프라인 데몬)
-  → GRAY_4 / LZ4 프레임
-  → web_bridge.gmp (안경 HUD) + Dynamic Island / 잠금화면 Live Activity
+  → MemoMind iOS 앱 (Web 플러그인 local-translator v0.2.6)
+  → http://127.0.0.1:18649 (MemoLocal / MemoASRLocalSpike)
+  → STT 3종 선택 (Apple STT 연속 스트리밍 / SenseVoiceSmall INT8 / Qwen3-ASR 0.6B)
+  → Apple Translation (오프라인 데몬, 완료·진행 중 Task 캐시 공유)
+  → 3-Zone GRAY_4 / LZ4 프레임
+  → web_bridge.gmp (안경 HUD) + Dynamic Island / 잠금화면 Live Activity + 번역 기록 / 여행 지도
 ```
 
 ## 저장소 구성
@@ -18,28 +19,62 @@ MemoMind One 스마트 안경을 위한 온디바이스 다국어 음성 인식(
 | 경로 | 설명 |
 | --- | --- |
 | `ios-server/` | iOS 로컬 서버 Xcode 프로젝트 (`MemoASRLocalSpike`, `MemoASRLocalSpikeWidget`, 외부 SwiftPM 의존성 0개) |
-| `web-plugin/` | MemoMind PhoneSDK Bridge 2.0 Web 플러그인 소스 (`com.memolocal.translator` v0.2.0) |
-| `dist/local-translator-0.2.0.mmpkg` | MemoMind Desktop Studio 바로 임포트용 빌드 패키지 (8개 파일, 31,315바이트) |
+| `web-plugin/` | MemoMind PhoneSDK Bridge 2.0 Web 플러그인 소스 (`com.memolocal.translator` v0.2.6) |
+| `dist/local-translator-0.2.6.mmpkg` | MemoMind Desktop Studio 임포트용 빌드 패키지 (8개 파일, 35,730바이트) |
+| `docs/images/` | iOS 앱(`MemoLocal`) 라이트/다크 모드 화면 예시 이미지 |
 | `LICENSE` | 직접 작성한 소스코드·문서용 CC BY-NC 4.0 (비상업적 이용·공유 허용, 상업적 이용·재배포 금지) |
 
 세부 문서는 [ios-server/README.md](ios-server/README.md)와 [web-plugin/README.md](web-plugin/README.md)에 있다.
+
+## 화면 예시 (`MemoLocal` iOS 앱)
+
+| 서버 | 번역 기록 | 여행 지도 |
+| :---: | :---: | :---: |
+| <img src="docs/images/ios-server-light.png" alt="MemoLocal 서버 탭 라이트 모드" width="240" /> | <img src="docs/images/ios-history-light.png" alt="MemoLocal 번역 기록 탭 라이트 모드" width="240" /> | <img src="docs/images/ios-travel-map-light.png" alt="MemoLocal 여행 지도 탭 라이트 모드" width="240" /> |
+
+<details>
+<summary>다크 모드 화면 예시</summary>
+
+| 서버 | 번역 기록 | 여행 지도 |
+| :---: | :---: | :---: |
+| <img src="docs/images/ios-server-dark.png" alt="MemoLocal 서버 탭 다크 모드" width="240" /> | <img src="docs/images/ios-history-dark.png" alt="MemoLocal 번역 기록 탭 다크 모드" width="240" /> | <img src="docs/images/ios-travel-map-dark.png" alt="MemoLocal 여행 지도 탭 다크 모드" width="240" /> |
+
+</details>
+
+※ iPhone 18 Pro 시뮬레이터 데모 데이터 기준
 
 ## 음성 인식 엔진 3종 선택
 
 | 엔진 | 구현 방식 | 특징 |
 | --- | --- | --- |
-| `apple` | iOS 26 `SpeechAnalyzer` / `SpeechTranscriber` | 기본 선택, OS 시스템 데몬 실행 (앱 RAM 추가 점유 최소), 언어 지정 필요 |
+| `apple` | iOS 26 `SpeechAnalyzer` (`DictationTranscriber` 기본 / `SpeechTranscriber`) | 기본 선택, 100ms 연속 스트리밍, OS 시스템 데몬 실행 (앱 RAM 추가 점유 최소), 언어 지정 필요 |
 | `sensevoice` | `SenseVoiceSmall INT8` CoreML (ANE+CPU) | 비자기회귀 추론 (~235MB), 한·영·일·중·광둥어 자동 감지 |
 | `qwen` | `Qwen3-ASR 0.6B` CoreML (ANE+CPU) | 다국어 10종+ 및 자동 언어 감지 |
 
-## 실시간 통역 UX (v0.2.0)
+## 실시간 스트리밍 통역 및 안경 HUD (`v0.2.6`)
 
-- 적응형 에너지 VAD(`Accelerate` `vDSP_rmsqv`, 20ms 프레임, 300ms 프리롤)로 말끝 자동 분할
-- `대화`(0.7초 무음 확정, 최대 12초) 및 `강의·회의`(1.2초 무음 확정, 최대 16초) 호흡 프리셋
-- 발화 중 임시 자막 실시간 표시 및 확정 자막 제자리 교체 (확정 대기·완료 구간에 대한 구식 임시 자막 번역 스킵)
-- 무음 대기 중 마지막 확정 자막을 안경 HUD에 유지
-- `내 답변 전환` 버튼 및 안경 버튼 길게 누르기(대기 중)로 언어 방향 즉시 반전
-- 구버전 서버(`POST /stream/start`가 `404` 반환) 감지 시 기존 5초 자동 전송 모드로 자동 폴백
+### 연속 스트리밍 및 번역 파이프라인
+
+- `Apple STT` 연속 스트리밍: VAD 절단 없이 100ms PCM16 청크를 영구 `AVAudioConverter`로 `SpeechAnalyzer`에 직접 입력
+- 모드 선택(`appleMode`): 반응 우선 `dictation`(`DictationTranscriber`, 기본값) 및 정확 우선 `speech`(`SpeechTranscriber`)
+- 단조(monotonic) 절 경계 마이크로 커밋: 문장 끝까지 기다리지 않고 의미 단위(영어 접속·전치 경계, 일본어 조사, 중국어 구두점·절 경계)로 즉시 확정
+- 앵커 기반 접두사 매칭: `isFinal` 시 앞 단어 수정으로 인한 중복 출력 방지
+- 번역 캐시 및 진행 중 `Task` 공유: 실시간(`interim`)과 확정(`final`) 문장이 일치할 때 중복 번역을 생략해 `캐시 0ms` 반환
+- `SenseVoice` / `Qwen3` 경로: 적응형 에너지 VAD(`vDSP_rmsqv`, 20ms 프레임, 300ms 프리롤)와 `대화`(0.7초 무음 확정) / `강의·회의`(1.2초 무음 확정) 프리셋 유지
+
+### MemoMind One 3-Zone HUD
+
+- 상단 원문 슬롯(`400 19px #007700`), 중앙 확정 롤링 자막(`700 31px/34px #00FF00`·`#00CC00`), 점선 구분선, 하단 고정 실시간 슬롯(`400 25px #008800`, `▸ ...…`)
+- 롤링 읽기 속도 슬라이더(`0.5x–4.0x`, 기본 `1.2x`, 적체 시 가속 따라잡기)
+- 일시적 `BUSY`/`TIMEOUT` 오류에서 `LZ4`가 영구 비활성화되던 문제 수정, 타일 최대 크기 `75,000`바이트, 최소 프레임 간격 `120ms`, 제한된 재시도(`[180, 400]ms`)
+- `내 답변 전환` 버튼 및 안경 버튼 길게 누르기(대기 중)로 언어 방향 반전
+
+### iOS 앱 (`MemoLocal`) 3탭 및 Live Activity
+
+- `서버` 탭: 2×2 퀵 상태·토글 타일(`로컬 서버`, `음성 엔진`, `GPS 경로`, `아일랜드`), 확정/LIVE 구분 자막 모니터, `오프라인 언어팩`·`음성·번역 진단 테스트` 접이식 그룹, 요청 로그 필터(`전체`/`번역`/`오류`)
+- `번역 기록` 탭: 로컬 JSON(`translation_history_v1.json`, 최대 1,000건), 검색, 언어쌍 필터 칩, 날짜별 그룹, `캐시 0ms` 표시, 복사·스와이프 삭제, Markdown(`.md`) 내보내기
+- `여행 지도` 탭: Apple `MapKit` 이동 경로 `MapPolyline`(이중 외곽선), 50m 단위 번역 스팟 클러스터링 핀, 역지오코딩, 전체 화면 지도 보기, GPX 1.1 내보내기
+- Dynamic Island / 잠금화면 Live Activity: Apple HIG 기준 적응형 투명 카드, 상태별 시맨틱 컬러, AOD(`isLuminanceReduced`) 대응, Expanded 좌상단 2줄 헤더(`상태` + `GPS`/경고 배지)로 긴 자막 시 하단 잘림 방지
 
 ## 빠른 시작
 
@@ -48,15 +83,24 @@ MemoMind One 스마트 안경을 위한 온디바이스 다국어 음성 인식(
 1. `ios-server/MemoASRLocalSpike.xcodeproj`를 Xcode에서 열기
 2. `MemoASRLocalSpike`, `MemoASRLocalSpikeWidget` 두 타깃의 `Signing & Capabilities`에서 본인 Apple Development Team 선택 (필요 시 Bundle Identifier 변경)
 3. iOS 실기기에 빌드 후 실행 (백그라운드 헤드리스 오프라인 번역 및 `Apple STT`는 iOS 26.0 이상 필요)
-4. 앱 내에서 위치 권한 `항상 허용` 부여 → Apple 번역팩 다운로드 → 엔진(`SenseVoice` / `Apple STT` / `Qwen3`) 준비 → `Live Activity 시작` → `GPS 시작`
+4. 앱 내에서 위치 권한 `항상 허용` 부여 → Apple 번역팩 다운로드 → 엔진(`Apple STT` / `SenseVoice` / `Qwen3`) 준비 → `아일랜드` 활성화 → `GPS` 유지 활성화
 
 ### 2. MemoMind Desktop Studio 임포트
 
-1. MemoMind Desktop Studio 실행 후 상단 `Import package`로 `dist/local-translator-0.2.0.mmpkg` 선택
+1. MemoMind Desktop Studio 실행 후 상단 `Import package`로 `dist/local-translator-0.2.6.mmpkg` 선택
 2. 페어링용 안경 플러그인은 MemoMind Open Platform SDK의 `GlassSDK/build-host/.build/web_bridge/web_bridge.gmp` 선택
 3. 기기 페어링 및 QR 설치 진행
 
 ## 백그라운드 실측 결과
+
+### `Apple STT` 연속 스트리밍 모드 비교 (`Dictation` vs `Speech`)
+
+| 모드 (`appleMode`) | 첫 원문 단어 | 첫 원문 확정 | 첫 실시간 번역 | 첫 확정 번역 | 출력 특성 |
+| --- | ---: | ---: | ---: | ---: | --- |
+| **`dictation`** (기본) | **725ms** | **1,827ms** | **1,634ms** | **2,543ms** | 0.1~0.3초 단위 연속 출력 |
+| `speech` | 1,225ms | 2,130ms | — | — | 약 1.0초 주기 배치 출력 |
+
+※ iPhone 16 Pro · `en_long.wav` (5.93초, Samantha TTS) · 100ms PCM16 청크 스트리밍 · `appState: background` · `bgLocationActive: true`
 
 ### 3종 STT + Apple 오프라인 번역 (`2nd warm`)
 
@@ -81,8 +125,9 @@ MemoMind One 스마트 안경을 위한 온디바이스 다국어 음성 인식(
 
 관찰 내용은 다음과 같다.
 
-- `Apple STT`는 백그라운드 평균 `0.64초`(ASR `0.14초 · 27.2x` + 번역 `0.50초`)로 3종 중 가장 빠르고 여유 RAM(`3.3 GB`)이 가장 크다. 자동 언어 감지는 지원하지 않아 입력 언어를 지정해야 한다.
-- `SenseVoiceSmall INT8`은 평균 `0.89초`로 자동 언어 감지(한·영·일·중)가 필요할 때 유리하다. 한국어 원문에 SentencePiece 띄어쓰기 잔여가 있으나 번역 결과는 정상이다.
+- `Apple STT`는 백그라운드 평균 `0.64초`로 3종 중 가장 빠르고 여유 RAM(`3.3 GB`)이 가장 크다. 자동 언어 감지는 지원하지 않아 입력 언어를 지정해야 한다.
+- `dictation` 모드는 `speech` 대비 첫 원문 단어가 `500ms` 빠르나, 합성 음성(`en_long.wav`)에서 `"build"`를 `"spill"`로 오인식한 사례가 있었다. 정확도가 우선이면 `speech` 모드를 선택한다.
+- `SenseVoiceSmall INT8`은 평균 `0.89초`로 자동 언어 감지(한·영·일·중)가 필요할 때 적합하다.
 - `Qwen3-ASR 0.6B`는 평균 `1.69초`이나 10개국어 이상 자동 감지와 원문 띄어쓰기 품질이 가장 안정적이다.
 
 ### 실시간 VAD 스트리밍 (`SenseVoiceSmall INT8`, `conversation` 프로필)
@@ -96,22 +141,21 @@ MemoMind One 스마트 안경을 위한 온디바이스 다국어 음성 인식(
 
 ※ `en.wav`(4.12s) + 무음 1.2s + `ja.wav`(3.17s) + 무음 1.2s = 총 9.69초 (200ms PCM16 청크 49개) · 전체 완료 10.00초 · `appState: background` · `bgLocationActive: true`
 
-동일 조건 `Qwen3-ASR 0.6B` 경합 개선 후 포그라운드 기준 말끝→확정은 `seg=1` `2,220ms`, `seg=2` `2,363ms`였다.
+## 제약 사항 및 확인 상태
 
-## 제약 사항 및 미검증 항목
+### 확인된 제약 및 실기기 동작
 
-### 확인된 제약
-
+- MemoMind iOS 앱 포그라운드에서 `http://127.0.0.1:18649` 로컬 서버 통신 및 실물 안경 마이크 `GMOP` Opus 디코딩·HUD 렌더링 동작 확인
+- MemoMind iOS 앱이 백그라운드로 내려가면 `마이크 시작 실패: not foreground` 오류로 수음이 중단되는 플랫폼 제약 확인
 - iOS 백그라운드에서 Metal GPU 실행 불가 (`BackgroundExecutionNotPermitted`)
 - 디버거를 해제한 실기기에서 GPS OFF 상태면 약 30초 유예시간 후 프로세스 동결
 - Apple 오프라인 번역팩 다운로드는 포그라운드에서 사전 수행 필요
 - `Apple STT`는 자동 언어 감지를 지원하지 않아 입력 언어 지정 필요
+- iOS 시뮬레이터에서는 `SpeechAnalyzer` / `TranslationSession` 온디바이스 자산 실행이 제한되며, UI·로컬 HTTP·GPS 경로 시뮬레이션 테스트용으로 사용
 
 ### 미검증 항목
 
-- MemoMind iOS 앱 WebView에서 `http://127.0.0.1:18649` 접근 가능 여부 (ATS 및 로컬 네트워크 권한)
-- 실물 안경 마이크 `GMOP` Opus 디코딩 안정성 및 인식 품질
-- 실물 안경 HUD 가독성 및 프레임 갱신 지연
+- 장시간 야외 이동 시 `여행 기록 · 25m` 모드의 배터리 소모 및 GPS 경로 정밀도
 - Desktop Studio 워크스페이스 자동 탐색·매칭 및 QR 설치 E2E
 
 ## 라이선스 및 서드파티 고지

@@ -299,6 +299,30 @@ button:disabled {
   font-size: 13px;
 }
 
+.field-span-2 {
+  grid-column: 1 / -1;
+}
+
+.range-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.range-head strong {
+  color: var(--accent);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.field input[type="range"] {
+  padding: 0;
+  height: 24px;
+  accent-color: var(--accent);
+  background: transparent;
+  border: none;
+}
+
 .switch-row {
   display: flex;
   align-items: center;

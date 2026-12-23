@@ -79,6 +79,13 @@
             </select>
           </label>
           <label class="field">
+            <span>Apple 스트리밍</span>
+            <select id="apple-mode">
+              <option value="dictation" selected>반응 우선 (Dictation · ~0.7s)</option>
+              <option value="speech">정확 우선 (Speech · ~1.2s)</option>
+            </select>
+          </label>
+          <label class="field">
             <span>입력 언어</span>
             <select id="source-lang">
               <option value="Auto" selected>자동 감지</option>
@@ -111,9 +118,24 @@
           <label class="field">
             <span>발화 호흡</span>
             <select id="vad-profile">
-              <option value="conversation" selected>대화 (빠른 확정 · 0.7초)</option>
+              <option value="media" selected>영상·연속 (실시간 스트리밍 · 즉시 번역)</option>
+              <option value="conversation">대화 (빠른 확정 · 0.7초)</option>
               <option value="lecture">강의·회의 (긴 호흡 · 1.2초)</option>
             </select>
+          </label>
+          <label class="field">
+            <span>자막 방식</span>
+            <select id="caption-flow">
+              <option value="rolling" selected>롤링 넘김 (읽은 줄 넘기기)</option>
+              <option value="fixed">문장 고정 (한 문장 표시)</option>
+            </select>
+          </label>
+          <label class="field field-span-2">
+            <span class="range-head">
+              <span>읽기 속도</span>
+              <strong id="reading-speed-label">1.2x</strong>
+            </span>
+            <input id="reading-speed" type="range" min="0.5" max="4.0" step="0.1" value="1.2">
           </label>
           <label class="field">
             <span>안경 표시</span>

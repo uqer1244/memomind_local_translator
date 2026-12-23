@@ -3,18 +3,35 @@ import AVFoundation
 import Accelerate
 
 enum StreamProfile: String, Codable, Sendable {
+    case media
     case conversation
     case lecture
 
     var endSilenceFrames: Int {
         switch self {
+        case .media: return 12        // 240ms
         case .conversation: return 35 // 700ms
         case .lecture: return 60      // 1,200ms
         }
     }
 
+    var softBreakMinFrames: Int {
+        switch self {
+        case .media: return 70        // 1.4s
+        case .conversation, .lecture: return Int.max
+        }
+    }
+
+    var softBreakSilenceFrames: Int {
+        switch self {
+        case .media: return 6         // 120ms brief breath
+        case .conversation, .lecture: return Int.max
+        }
+    }
+
     var maxSegmentFrames: Int {
         switch self {
+        case .media: return 145       // 2.9s hard cap for continuous video speech
         case .conversation: return 600 // 12s
         case .lecture: return 800      // 16s
         }
@@ -22,6 +39,7 @@ enum StreamProfile: String, Codable, Sendable {
 
     var interimMinFrames: Int {
         switch self {
+        case .media: return 9999
         case .conversation: return 80  // 1.6s
         case .lecture: return 90       // 1.8s
         }
@@ -29,18 +47,25 @@ enum StreamProfile: String, Codable, Sendable {
 
     var interimStepFrames: Int {
         switch self {
+        case .media: return 9999
         case .conversation: return 110 // 2.2s
         case .lecture: return 125      // 2.5s
         }
     }
 
     var minSpeechFrames: Int {
-        15 // 300ms
+        switch self {
+        case .media: return 12 // 240ms
+        case .conversation, .lecture: return 15 // 300ms
+        }
     }
 
     static func parse(_ raw: String?) -> StreamProfile {
         guard let raw = raw?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() else {
             return .conversation
+        }
+        if raw == "media" || raw == "video" || raw == "youtube" {
+            return .media
         }
         if raw == "lecture" || raw == "meeting" {
             return .lecture
@@ -55,6 +80,7 @@ struct StreamStartRequest: Decodable, Sendable {
     let profile: String?
     let interimEnabled: Bool?
     let engine: String?
+    let appleMode: String?
 }
 
 struct StreamStartResponse: Codable, Sendable {
@@ -63,6 +89,7 @@ struct StreamStartResponse: Codable, Sendable {
     let profile: String
     let interimEnabled: Bool
     let engine: String
+    let appleMode: String?
 }
 
 struct StreamCaptionEvent: Codable, Sendable {
@@ -258,7 +285,7 @@ struct AdaptiveSpeechSegmenter {
     static let frameSize = 320 // 20ms @ 16kHz
     private static let prerollMaxFrames = 15 // 300ms
     private static let startConsecutiveFrames = 3 // 60ms
-    private static let trailingPadFrames = 8 // 160ms
+    private static let trailingPadFrames = 5 // 100ms
 
     struct SegmentPayload: Sendable {
         let segmentId: Int
@@ -383,13 +410,30 @@ struct AdaptiveSpeechSegmenter {
         }
 
         let reachedEndSilence = trailingSilenceFrames >= profile.endSilenceFrames
+        let reachedSoftBreak = segmentFrames >= profile.softBreakMinFrames &&
+            trailingSilenceFrames >= profile.softBreakSilenceFrames
         let reachedMaxLength = segmentFrames >= profile.maxSegmentFrames
 
-        if reachedEndSilence || reachedMaxLength {
+        if reachedEndSilence || reachedSoftBreak || reachedMaxLength {
+            // Preserve a tiny overlap when hard-splitting mid-sentence so the next chunk keeps its onset.
+            var overlapFrames: [[Float]] = []
+            if reachedMaxLength && !reachedEndSilence && !reachedSoftBreak {
+                let tailCount = Self.frameSize * 5
+                if segmentSamples.count >= tailCount {
+                    let start = segmentSamples.count - tailCount
+                    for i in 0..<5 {
+                        let s = start + i * Self.frameSize
+                        overlapFrames.append(Array(segmentSamples[s..<(s + Self.frameSize)]))
+                    }
+                }
+            }
             let trimmed = trimTrailingSilence(segmentSamples, trailingSilenceFrames: trailingSilenceFrames)
             let hadEnoughSpeech = activeSpeechFrames >= profile.minSpeechFrames
             let segId = currentSegmentId
             resetSegmentBuffer()
+            if !overlapFrames.isEmpty {
+                preroll = overlapFrames
+            }
             if hadEnoughSpeech && !trimmed.isEmpty {
                 output.finalSegments.append(SegmentPayload(segmentId: segId, samples: trimmed))
             }
@@ -446,6 +490,29 @@ actor RealtimeStreamManager {
         var cancelled: Bool = false
         var lastTouch: Date = Date()
 
+        // Apple SpeechAnalyzer continuous live streaming state
+        var appleLiveSession: AnyObject? = nil
+        var liveNormalizedLang: String = "en"
+        var liveCommittedUnits: Int = 0
+        var liveNextSegmentId: Int = 1
+        var liveCurrentInterimSegId: Int = 1
+        var liveLastVolatileTail: String = ""
+        var livePendingInterimText: String? = nil
+        var liveInterimTranslating: Bool = false
+        var liveInterimDebounceTask: Task<Void, Never>? = nil
+        var liveFinalTask: Task<Void, Never>? = nil
+        var liveAppState: String = "active"
+        var liveSpeechStartTime: CFAbsoluteTime = 0
+        var liveLastRms: Double = 0
+        var liveTotalAudioSec: Double = 0
+        var liveCachedKey: String = ""
+        var liveCachedTarget: String? = nil
+        var liveCachedOutcome: LiveTranslationOutcome? = nil
+        var liveInFlightKey: String = ""
+        var liveInFlightTarget: String? = nil
+        var liveInFlightTask: Task<LiveTranslationOutcome, Never>? = nil
+        var liveCommittedTailAnchor: [String] = []
+
         init(id: String, backend: ASRBackend, lang: String?, target: String?, profile: StreamProfile, interimEnabled: Bool) {
             self.id = id
             self.backend = backend
@@ -462,6 +529,13 @@ actor RealtimeStreamManager {
     private let asrEngine: ASREngine
     private let translationService: AppleTranslationService
     private let onFinalCaption: (@MainActor @Sendable (ASRRunResult) -> Void)?
+    private let onInterimCaption: (@MainActor @Sendable (
+        _ source: String,
+        _ translated: String,
+        _ sourceLang: String?,
+        _ targetLang: String?,
+        _ elapsedMs: Int
+    ) -> Void)?
     private let onStreamActiveChange: (@MainActor @Sendable (Bool) -> Void)?
 
     private var sessions: [String: SessionState] = [:]
@@ -470,11 +544,19 @@ actor RealtimeStreamManager {
         asrEngine: ASREngine,
         translationService: AppleTranslationService,
         onFinalCaption: (@MainActor @Sendable (ASRRunResult) -> Void)? = nil,
+        onInterimCaption: (@MainActor @Sendable (
+            _ source: String,
+            _ translated: String,
+            _ sourceLang: String?,
+            _ targetLang: String?,
+            _ elapsedMs: Int
+        ) -> Void)? = nil,
         onStreamActiveChange: (@MainActor @Sendable (Bool) -> Void)? = nil
     ) {
         self.asrEngine = asrEngine
         self.translationService = translationService
         self.onFinalCaption = onFinalCaption
+        self.onInterimCaption = onInterimCaption
         self.onStreamActiveChange = onStreamActiveChange
     }
 
@@ -483,7 +565,8 @@ actor RealtimeStreamManager {
         target: String?,
         profile: StreamProfile,
         interimEnabled: Bool,
-        backend: ASRBackend? = nil
+        backend: ASRBackend? = nil,
+        appleMode: AppleLiveMode = .dictation
     ) async throws -> StreamStartResponse {
         pruneExpiredSessions()
         let selectedBackend = await {
@@ -501,14 +584,36 @@ actor RealtimeStreamManager {
         let normalizedTarget = target.flatMap { AppleTranslationService.normalizeLanguageIdentifier($0) }
 
         let sessionId = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
+        var effectiveInterim = interimEnabled
         let session = SessionState(
             id: sessionId,
             backend: selectedBackend,
             lang: normalizedLang,
             target: normalizedTarget,
             profile: profile,
-            interimEnabled: interimEnabled
+            interimEnabled: effectiveInterim
         )
+
+        if selectedBackend == .apple {
+            if #available(iOS 26.0, *) {
+                let live = try await asrEngine.createAppleLiveStream(
+                    language: normalizedLang,
+                    mode: appleMode,
+                    onTranscript: { [weak self] text, isFinal in
+                        guard let self else { return }
+                        Task {
+                            await self.handleLiveTranscript(sessionId: sessionId, text: text, isFinal: isFinal)
+                        }
+                    }
+                )
+                try await live.start()
+                session.appleLiveSession = live
+                session.liveNormalizedLang = live.normalizedLang
+                session.liveSpeechStartTime = CFAbsoluteTimeGetCurrent()
+                effectiveInterim = interimEnabled
+            }
+        }
+
         sessions[sessionId] = session
 
         if let cb = onStreamActiveChange {
@@ -519,8 +624,9 @@ actor RealtimeStreamManager {
             ok: true,
             sessionId: sessionId,
             profile: profile.rawValue,
-            interimEnabled: interimEnabled,
-            engine: selectedBackend.rawValue
+            interimEnabled: effectiveInterim,
+            engine: selectedBackend.rawValue,
+            appleMode: selectedBackend == .apple ? appleMode.rawValue : nil
         )
     }
 
@@ -529,8 +635,32 @@ actor RealtimeStreamManager {
             throw RealtimeStreamError.sessionNotFound(sessionId)
         }
         session.lastTouch = Date()
+        session.liveAppState = appState
 
         let samples = try session.decoder.decodeChunk(data)
+
+        if #available(iOS 26.0, *),
+           let live = session.appleLiveSession as? any AppleLiveStreaming {
+            var rmsValue: Float = 0
+            if !samples.isEmpty {
+                vDSP_rmsqv(samples, 1, &rmsValue, vDSP_Length(samples.count))
+                live.feed(samples: samples)
+            }
+            session.liveLastRms = Double(rmsValue)
+            session.liveTotalAudioSec += Double(samples.count) / 16000.0
+            let events = drainEvents(session: session)
+            return StreamChunkResponse(
+                ok: true,
+                sessionId: sessionId,
+                vadState: rmsValue >= 0.012 ? "speaking" : "silence",
+                rms: (session.liveLastRms * 10000).rounded() / 10000,
+                segmentId: session.liveCurrentInterimSegId,
+                speechMs: Int(session.liveTotalAudioSec * 1000),
+                queueDepth: session.pendingFinalCount + (session.liveInterimTranslating ? 1 : 0),
+                events: events
+            )
+        }
+
         let step = session.segmenter.push(samples: samples)
 
         for seg in step.finalSegments {
@@ -561,6 +691,20 @@ actor RealtimeStreamManager {
             throw RealtimeStreamError.sessionNotFound(sessionId)
         }
         session.lastTouch = Date()
+        session.liveAppState = appState
+
+        if #available(iOS 26.0, *),
+           let live = session.appleLiveSession as? any AppleLiveStreaming {
+            await live.finish()
+            session.appleLiveSession = nil
+            await session.liveFinalTask?.value
+            let events = drainEvents(session: session)
+            sessions.removeValue(forKey: sessionId)
+            if sessions.isEmpty, let cb = onStreamActiveChange {
+                Task { @MainActor in cb(false) }
+            }
+            return StreamStopResponse(ok: true, sessionId: sessionId, events: events)
+        }
 
         if let tail = session.segmenter.flush() {
             enqueueFinal(session: session, payload: tail, appState: appState)
@@ -584,11 +728,528 @@ actor RealtimeStreamManager {
             return false
         }
         session.cancelled = true
+        session.liveInterimDebounceTask?.cancel()
+        session.liveInterimDebounceTask = nil
         session.pendingEvents.removeAll()
+        if #available(iOS 26.0, *),
+           let live = session.appleLiveSession as? any AppleLiveStreaming {
+            session.appleLiveSession = nil
+            Task { await live.cancel() }
+        }
         if sessions.isEmpty, let cb = onStreamActiveChange {
             Task { @MainActor in cb(false) }
         }
         return true
+    }
+
+    // MARK: - Apple SpeechAnalyzer Continuous Live Streaming
+
+    private struct LiveTranslationOutcome: Sendable {
+        let translatedText: String?
+        let targetLanguage: String?
+        let translateMs: Int?
+        let translationError: String?
+        let availableMemoryMB: Int
+    }
+
+    private static let livePunctuationSet: Set<Character> = [
+        ".", "?", "!", ",", ";", "。", "？", "！", "、", "，"
+    ]
+
+    private static let liveInterimStopwords: Set<String> = [
+        "the", "a", "an", "to", "of", "in", "on", "at", "and", "or", "but", "so",
+        "is", "are", "was", "were", "it", "i", "we", "you", "they", "he", "she",
+        "that", "this", "not", "for", "with"
+    ]
+
+    private static let liveEnglishBoundaryWords: Set<String> = [
+        "that", "which", "who", "whom", "whose", "where", "when", "while",
+        "because", "since", "although", "though", "unless", "until", "if",
+        "so", "but", "and", "or", "yet", "for", "with", "without", "from",
+        "into", "about", "after", "before", "during", "through", "between",
+        "under", "over", "to"
+    ]
+
+    private static let jaPostParticles: Set<String> = ["は", "が", "を", "に", "で", "て", "も"]
+    private static let jaContinuationNext: Set<String> = [
+        "ら", "す", "る", "い", "っ", "ん", "れ", "し", "き", "ま", "な", "の", "て", "で", "た", "だ"
+    ]
+
+    private static let zhCutBefore: Set<String> = [
+        "但", "而", "并", "和", "与", "或", "因", "所", "如", "当", "在", "把", "被"
+    ]
+    private static let zhCutAfter: Set<String> = ["了", "吗", "呢", "吧"]
+
+    private static func shouldTranslateInterim(_ text: String, isCJKNoSpace: Bool) -> Bool {
+        if isCJKNoSpace {
+            return text.count >= 2
+        }
+        let words = text.split(whereSeparator: \.isWhitespace)
+        if words.count >= 2 { return true }
+        guard let first = words.first else { return false }
+        let lower = first.trimmingCharacters(in: .punctuationCharacters).lowercased()
+        return first.count >= 5 && !liveInterimStopwords.contains(lower)
+    }
+
+    private static func isCJKNoSpaceLanguage(_ lang: String) -> Bool {
+        let lower = lang.lowercased()
+        return lower.hasPrefix("ja") || lower.hasPrefix("zh")
+    }
+
+    private static func splitLiveUnits(_ text: String, isCJKNoSpace: Bool) -> [String] {
+        if isCJKNoSpace {
+            return Array(text).map(String.init)
+        }
+        return text.split(whereSeparator: \.isWhitespace).map(String.init)
+    }
+
+    private static func joinLiveUnits(_ units: [String], isCJKNoSpace: Bool) -> String {
+        units.joined(separator: isCJKNoSpace ? "" : " ")
+    }
+
+    private static func liveCacheKey(_ text: String) -> String {
+        var s = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Normalize trailing period only (preserve '?' and '!' which change meaning).
+        while s.hasSuffix(".") || s.hasSuffix("。") {
+            s.removeLast()
+            s = s.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        return s
+    }
+
+    private static func normalizeAnchorUnit(_ unit: String) -> String {
+        unit.trimmingCharacters(in: .punctuationCharacters).lowercased()
+    }
+
+    private static func resolveCommittedStartIndex(
+        units: [String],
+        committedCount: Int,
+        anchor: [String],
+        isCJKNoSpace: Bool
+    ) -> Int {
+        guard committedCount > 0, !units.isEmpty else { return 0 }
+        guard !anchor.isEmpty else { return min(committedCount, units.count) }
+
+        let normUnits = units.map(normalizeAnchorUnit)
+        let normAnchor = anchor.filter { !$0.isEmpty }
+        guard !normAnchor.isEmpty else { return min(committedCount, units.count) }
+
+        let candidateSpecs: [(len: Int, radius: Int, allowSingle: Bool)] = isCJKNoSpace
+            ? [(4, 8, false), (3, 8, false), (2, 8, false)]
+            : [(3, 6, false), (2, 6, false), (1, 3, true)]
+
+        for spec in candidateSpecs {
+            guard normAnchor.count >= spec.len else { continue }
+            let suffix = Array(normAnchor.suffix(spec.len))
+            if spec.len == 1 {
+                guard spec.allowSingle,
+                      let last = suffix.first,
+                      last.count >= 4,
+                      !liveInterimStopwords.contains(last) else {
+                    continue
+                }
+            }
+
+            let winStart = max(spec.len, committedCount - spec.radius)
+            let winEnd = min(normUnits.count, committedCount + spec.radius)
+            guard winStart <= winEnd else { continue }
+
+            var bestEnd: Int? = nil
+            var bestDist = Int.max
+            for endIdx in winStart...winEnd {
+                let startIdx = endIdx - spec.len
+                if startIdx >= 0 && Array(normUnits[startIdx..<endIdx]) == suffix {
+                    let dist = abs(endIdx - committedCount)
+                    if dist < bestDist {
+                        bestDist = dist
+                        bestEnd = endIdx
+                    }
+                }
+            }
+            if let bestEnd {
+                return bestEnd
+            }
+        }
+
+        return min(committedCount, units.count)
+    }
+
+    private func handleLiveTranscript(sessionId: String, text: String, isFinal: Bool) {
+        guard let session = sessions[sessionId], !session.cancelled else { return }
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let isCJKNoSpace = Self.isCJKNoSpaceLanguage(session.liveNormalizedLang)
+        let units = Self.splitLiveUnits(trimmed, isCJKNoSpace: isCJKNoSpace)
+        let startIdx = Self.resolveCommittedStartIndex(
+            units: units,
+            committedCount: session.liveCommittedUnits,
+            anchor: session.liveCommittedTailAnchor,
+            isCJKNoSpace: isCJKNoSpace
+        )
+        var remaining = Array(units[startIdx...])
+
+        if isFinal {
+            session.liveInterimDebounceTask?.cancel()
+            session.liveInterimDebounceTask = nil
+            session.livePendingInterimText = nil
+            session.liveLastVolatileTail = ""
+            if !remaining.isEmpty {
+                let finalText = Self.joinLiveUnits(remaining, isCJKNoSpace: isCJKNoSpace)
+                let segId = session.liveCurrentInterimSegId
+                session.liveNextSegmentId += 1
+                session.liveCurrentInterimSegId = session.liveNextSegmentId
+                enqueueLiveFinal(session: session, segmentId: segId, text: finalText)
+            }
+            session.liveCommittedUnits = 0
+            session.liveCommittedTailAnchor.removeAll(keepingCapacity: true)
+            return
+        }
+
+        // Volatile word-by-word update: CMT/SASST-inspired monotonic clause-boundary micro-commit.
+        var commitCount = 0
+        if !isCJKNoSpace {
+            let guardCount = 1
+            let safeEnd = max(0, remaining.count - guardCount)
+            var lastPunctIdx: Int? = nil
+            for idx in 0..<remaining.count {
+                if let lastCh = remaining[idx].last, Self.livePunctuationSet.contains(lastCh) {
+                    lastPunctIdx = idx
+                }
+            }
+            if let idx = lastPunctIdx, idx >= 2 {
+                commitCount = idx + 1
+            } else if remaining.count >= 5 && safeEnd > 3 {
+                var bestBoundary: Int? = nil
+                for idx in 3..<safeEnd {
+                    let stem = remaining[idx].trimmingCharacters(in: .punctuationCharacters).lowercased()
+                    if Self.liveEnglishBoundaryWords.contains(stem) {
+                        bestBoundary = idx
+                    }
+                }
+                if let boundaryIdx = bestBoundary {
+                    commitCount = boundaryIdx
+                } else if remaining.count >= 8 {
+                    commitCount = remaining.count - guardCount
+                }
+            } else if remaining.count >= 8 {
+                commitCount = remaining.count - guardCount
+            }
+        } else {
+            let guardCount = 2
+            let safeEnd = max(0, remaining.count - guardCount)
+            var lastPunctIdx: Int? = nil
+            for idx in 0..<remaining.count {
+                if let lastCh = remaining[idx].last, Self.livePunctuationSet.contains(lastCh) {
+                    lastPunctIdx = idx
+                }
+            }
+            if let idx = lastPunctIdx, idx >= 4 {
+                commitCount = idx + 1
+            } else if remaining.count >= 12 && safeEnd > 6 {
+                let isJa = session.liveNormalizedLang.lowercased().hasPrefix("ja")
+                var bestBoundary: Int? = nil
+                for idx in 6..<safeEnd {
+                    if isJa {
+                        if Self.jaPostParticles.contains(remaining[idx]),
+                           idx + 1 < remaining.count,
+                           !Self.jaContinuationNext.contains(remaining[idx + 1]) {
+                            bestBoundary = idx + 1
+                        }
+                    } else {
+                        if Self.zhCutAfter.contains(remaining[idx]) {
+                            bestBoundary = idx + 1
+                        } else if Self.zhCutBefore.contains(remaining[idx]) {
+                            bestBoundary = idx
+                        }
+                    }
+                }
+                if let boundaryIdx = bestBoundary {
+                    commitCount = boundaryIdx
+                } else if remaining.count >= 22 {
+                    commitCount = remaining.count - guardCount
+                }
+            } else if remaining.count >= 22 {
+                commitCount = remaining.count - guardCount
+            }
+        }
+
+        if commitCount > 0 {
+            let committedSlice = Array(remaining[0..<commitCount])
+            let commitText = Self.joinLiveUnits(committedSlice, isCJKNoSpace: isCJKNoSpace)
+            session.liveCommittedUnits = startIdx + commitCount
+            session.liveCommittedTailAnchor.append(contentsOf: committedSlice.map(Self.normalizeAnchorUnit))
+            if session.liveCommittedTailAnchor.count > 4 {
+                session.liveCommittedTailAnchor = Array(session.liveCommittedTailAnchor.suffix(4))
+            }
+            let segId = session.liveCurrentInterimSegId
+            session.liveNextSegmentId += 1
+            session.liveCurrentInterimSegId = session.liveNextSegmentId
+            enqueueLiveFinal(session: session, segmentId: segId, text: commitText)
+            remaining = Array(remaining[commitCount...])
+            if remaining.isEmpty {
+                session.liveInterimDebounceTask?.cancel()
+                session.liveInterimDebounceTask = nil
+                session.livePendingInterimText = nil
+            }
+        }
+
+        if session.interimEnabled {
+            let tailText = Self.joinLiveUnits(remaining, isCJKNoSpace: isCJKNoSpace)
+            let allowInterim = session.target == nil
+                || Self.shouldTranslateInterim(tailText, isCJKNoSpace: isCJKNoSpace)
+            if allowInterim && !tailText.isEmpty && tailText != session.liveLastVolatileTail {
+                session.liveLastVolatileTail = tailText
+                session.livePendingInterimText = tailText
+                if session.target == nil {
+                    // Raw STT mode (no translation): emit immediately for accurate latency measurement.
+                    kickLiveInterimTranslator(session: session)
+                } else {
+                    // Coalesce rapid 1ms volatile bursts so Apple Translation only runs on the latest phrase.
+                    session.liveInterimDebounceTask?.cancel()
+                    let sid = session.id
+                    session.liveInterimDebounceTask = Task {
+                        try? await Task.sleep(nanoseconds: 30_000_000)
+                        guard !Task.isCancelled else { return }
+                        await self.flushDebouncedInterim(sessionId: sid)
+                    }
+                }
+            }
+        }
+    }
+
+    private func flushDebouncedInterim(sessionId: String) {
+        guard let session = sessions[sessionId], !session.cancelled else { return }
+        session.liveInterimDebounceTask = nil
+        kickLiveInterimTranslator(session: session)
+    }
+
+    private func kickLiveInterimTranslator(session: SessionState) {
+        guard !session.liveInterimTranslating else { return }
+        guard let nextText = session.livePendingInterimText, !nextText.isEmpty else { return }
+        session.livePendingInterimText = nil
+        session.liveInterimTranslating = true
+
+        let sessionId = session.id
+        let segId = session.liveCurrentInterimSegId
+        let sourceLang = session.liveNormalizedLang
+        let target = session.target
+        let appState = session.liveAppState
+        let cacheKey = Self.liveCacheKey(nextText)
+
+        let translationTask = Task<LiveTranslationOutcome, Never> {
+            if let target {
+                do {
+                    let tr = try await self.translationService.translate(
+                        text: nextText,
+                        source: sourceLang,
+                        target: target,
+                        appState: appState
+                    )
+                    return LiveTranslationOutcome(
+                        translatedText: tr.translatedText,
+                        targetLanguage: tr.targetLanguage,
+                        translateMs: tr.elapsedMs,
+                        translationError: nil,
+                        availableMemoryMB: tr.availableMemoryMB
+                    )
+                } catch {
+                    return LiveTranslationOutcome(
+                        translatedText: nil,
+                        targetLanguage: target,
+                        translateMs: nil,
+                        translationError: error.localizedDescription,
+                        availableMemoryMB: NetworkUtils.availableMemoryMB()
+                    )
+                }
+            }
+            return LiveTranslationOutcome(
+                translatedText: nil,
+                targetLanguage: nil,
+                translateMs: nil,
+                translationError: nil,
+                availableMemoryMB: NetworkUtils.availableMemoryMB()
+            )
+        }
+
+        session.liveInFlightKey = cacheKey
+        session.liveInFlightTarget = target
+        session.liveInFlightTask = translationTask
+
+        Task {
+            let outcome = await translationTask.value
+            self.finishLiveInterim(
+                sessionId: sessionId,
+                segmentId: segId,
+                sourceText: nextText,
+                cacheKey: cacheKey,
+                sourceLang: sourceLang,
+                targetLang: target,
+                outcome: outcome
+            )
+        }
+    }
+
+    private func finishLiveInterim(
+        sessionId: String,
+        segmentId: Int,
+        sourceText: String,
+        cacheKey: String,
+        sourceLang: String,
+        targetLang: String?,
+        outcome: LiveTranslationOutcome
+    ) {
+        guard let session = sessions[sessionId] else { return }
+        session.liveInterimTranslating = false
+        if session.liveInFlightKey == cacheKey {
+            session.liveInFlightKey = ""
+            session.liveInFlightTarget = nil
+            session.liveInFlightTask = nil
+        }
+        if outcome.translationError == nil,
+           let translated = outcome.translatedText,
+           !translated.isEmpty {
+            session.liveCachedKey = cacheKey
+            session.liveCachedTarget = targetLang
+            session.liveCachedOutcome = outcome
+        }
+        if !session.cancelled && !session.finalizedSegmentIds.contains(segmentId) {
+            let nextRev = (session.segmentRevisions[segmentId] ?? 0) + 1
+            session.segmentRevisions[segmentId] = nextRev
+            session.pendingEvents.append(StreamCaptionEvent(
+                kind: "interim",
+                engine: "apple",
+                segmentId: segmentId,
+                revision: nextRev,
+                text: sourceText,
+                translatedText: outcome.translatedText,
+                language: sourceLang,
+                targetLanguage: outcome.targetLanguage ?? targetLang,
+                asrMs: 0,
+                translateMs: outcome.translateMs,
+                elapsedMs: outcome.translateMs ?? 0,
+                audioSec: 0,
+                rtfx: 0,
+                translationError: outcome.translationError
+            ))
+            if let cb = onInterimCaption {
+                let tr = outcome.translatedText ?? ""
+                let tgt = outcome.targetLanguage ?? targetLang
+                let ms = outcome.translateMs ?? 0
+                Task { @MainActor in
+                    cb(sourceText, tr, sourceLang, tgt, ms)
+                }
+            }
+        }
+        if !session.cancelled && session.livePendingInterimText != nil {
+            kickLiveInterimTranslator(session: session)
+        }
+    }
+
+    private func enqueueLiveFinal(session: SessionState, segmentId: Int, text: String) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        session.pendingFinalSegmentIds.insert(segmentId)
+        session.pendingFinalCount += 1
+
+        let previous = session.liveFinalTask
+        let sessionId = session.id
+        let sourceLang = session.liveNormalizedLang
+        let target = session.target
+        let appState = session.liveAppState
+        let cacheKey = Self.liveCacheKey(trimmed)
+
+        var cachedOutcome: LiveTranslationOutcome? = nil
+        var inFlightTask: Task<LiveTranslationOutcome, Never>? = nil
+
+        if let target,
+           cacheKey == session.liveCachedKey,
+           target == session.liveCachedTarget,
+           let hit = session.liveCachedOutcome {
+            cachedOutcome = hit
+            session.liveCachedKey = ""
+            session.liveCachedOutcome = nil
+        } else if let target,
+                  cacheKey == session.liveInFlightKey,
+                  target == session.liveInFlightTarget,
+                  let sharedTask = session.liveInFlightTask {
+            inFlightTask = sharedTask
+        }
+
+        let task = Task {
+            await previous?.value
+            var translated: String? = nil
+            var resolvedTarget: String? = target
+            var trMs: Int? = nil
+            var trErr: String? = nil
+            var memMB = NetworkUtils.availableMemoryMB()
+
+            if let hit = cachedOutcome {
+                translated = hit.translatedText
+                resolvedTarget = hit.targetLanguage ?? target
+                trMs = 0
+                trErr = hit.translationError
+                memMB = hit.availableMemoryMB
+            } else if let sharedTask = inFlightTask {
+                let hit = await sharedTask.value
+                if hit.translationError == nil, let textHit = hit.translatedText, !textHit.isEmpty {
+                    translated = textHit
+                    resolvedTarget = hit.targetLanguage ?? target
+                    trMs = 0
+                    memMB = hit.availableMemoryMB
+                } else if let target {
+                    do {
+                        let tr = try await self.translationService.translate(
+                            text: trimmed,
+                            source: sourceLang,
+                            target: target,
+                            appState: appState
+                        )
+                        translated = tr.translatedText
+                        resolvedTarget = tr.targetLanguage
+                        trMs = tr.elapsedMs
+                        memMB = tr.availableMemoryMB
+                    } catch {
+                        trErr = error.localizedDescription
+                    }
+                }
+            } else if let target {
+                do {
+                    let tr = try await self.translationService.translate(
+                        text: trimmed,
+                        source: sourceLang,
+                        target: target,
+                        appState: appState
+                    )
+                    translated = tr.translatedText
+                    resolvedTarget = tr.targetLanguage
+                    trMs = tr.elapsedMs
+                    memMB = tr.availableMemoryMB
+                } catch {
+                    trErr = error.localizedDescription
+                }
+            }
+
+            let result = ASRRunResult(
+                ok: true,
+                engine: "apple",
+                text: trimmed,
+                elapsedMs: trMs ?? 0,
+                asrMs: 0,
+                translateMs: trMs,
+                translatedText: translated,
+                targetLanguage: resolvedTarget,
+                translationError: trErr,
+                audioSec: 0,
+                rtfx: 0,
+                language: sourceLang,
+                appState: appState,
+                availableMemoryMB: memMB,
+                thermalState: NetworkUtils.thermalStateName(),
+                source: "stream_live_final",
+                error: nil
+            )
+            self.finishFinal(sessionId: sessionId, segmentId: segmentId, result: result)
+        }
+        session.liveFinalTask = task
     }
 
     private func pruneExpiredSessions() {
@@ -663,6 +1324,16 @@ actor RealtimeStreamManager {
             rtfx: result.rtfx,
             translationError: result.translationError
         ))
+        if let cb = onInterimCaption {
+            let src = result.text
+            let tr = result.translatedText ?? ""
+            let srcLang = result.language
+            let tgtLang = result.targetLanguage
+            let ms = result.elapsedMs
+            Task { @MainActor in
+                cb(src, tr, srcLang, tgtLang, ms)
+            }
+        }
     }
 
     private func enqueueFinal(

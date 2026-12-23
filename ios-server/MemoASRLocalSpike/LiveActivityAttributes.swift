@@ -34,6 +34,9 @@ public struct MemoASRActivityAttributes: ActivityAttributes {
         public var targetLanguage: String
         public var lastTranslation: String
         public var recentCaptions: [CaptionItem]
+        public var liveInterimSource: String
+        public var liveInterimTranslated: String
+        public var liveLangPair: String
 
         public init(
             phase: String,
@@ -52,7 +55,10 @@ public struct MemoASRActivityAttributes: ActivityAttributes {
             tailscaleIP: String,
             targetLanguage: String = "",
             lastTranslation: String = "",
-            recentCaptions: [CaptionItem] = []
+            recentCaptions: [CaptionItem] = [],
+            liveInterimSource: String = "",
+            liveInterimTranslated: String = "",
+            liveLangPair: String = ""
         ) {
             self.phase = phase
             self.statusLabel = statusLabel
@@ -71,6 +77,9 @@ public struct MemoASRActivityAttributes: ActivityAttributes {
             self.targetLanguage = targetLanguage
             self.lastTranslation = lastTranslation
             self.recentCaptions = recentCaptions
+            self.liveInterimSource = liveInterimSource
+            self.liveInterimTranslated = liveInterimTranslated
+            self.liveLangPair = liveLangPair
         }
     }
 

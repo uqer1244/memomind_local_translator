@@ -23,6 +23,10 @@
 		C00000000000000000000018 /* RealtimeStreamManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000018 /* RealtimeStreamManager.swift */; };
 		C00000000000000000000019 /* SenseVoiceCoreMLRunner.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000019 /* SenseVoiceCoreMLRunner.swift */; };
 		C00000000000000000000020 /* AppleSpeechRunner.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000020 /* AppleSpeechRunner.swift */; };
+		C00000000000000000000021 /* TravelLogStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000021 /* TravelLogStore.swift */; };
+		C00000000000000000000022 /* TravelMapView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000022 /* TravelMapView.swift */; };
+		C00000000000000000000023 /* TranslationHistoryStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000023 /* TranslationHistoryStore.swift */; };
+		C00000000000000000000024 /* TranslationHistoryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000024 /* TranslationHistoryView.swift */; };
 		D00000000000000000000001 /* LiveActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000012 /* LiveActivityAttributes.swift */; };
 		D00000000000000000000002 /* MemoASRLocalSpikeWidgetBundle.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000014 /* MemoASRLocalSpikeWidgetBundle.swift */; };
 		D00000000000000000000003 /* MemoASRLiveActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000015 /* MemoASRLiveActivity.swift */; };
@@ -76,6 +80,10 @@
 		B00000000000000000000018 /* RealtimeStreamManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RealtimeStreamManager.swift; sourceTree = "<group>"; };
 		B00000000000000000000019 /* SenseVoiceCoreMLRunner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SenseVoiceCoreMLRunner.swift; sourceTree = "<group>"; };
 		B00000000000000000000020 /* AppleSpeechRunner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleSpeechRunner.swift; sourceTree = "<group>"; };
+		B00000000000000000000021 /* TravelLogStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TravelLogStore.swift; sourceTree = "<group>"; };
+		B00000000000000000000022 /* TravelMapView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TravelMapView.swift; sourceTree = "<group>"; };
+		B00000000000000000000023 /* TranslationHistoryStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TranslationHistoryStore.swift; sourceTree = "<group>"; };
+		B00000000000000000000024 /* TranslationHistoryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TranslationHistoryView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -124,6 +132,10 @@
 				B00000000000000000000018 /* RealtimeStreamManager.swift */,
 				B00000000000000000000019 /* SenseVoiceCoreMLRunner.swift */,
 				B00000000000000000000020 /* AppleSpeechRunner.swift */,
+				B00000000000000000000021 /* TravelLogStore.swift */,
+				B00000000000000000000022 /* TravelMapView.swift */,
+				B00000000000000000000023 /* TranslationHistoryStore.swift */,
+				B00000000000000000000024 /* TranslationHistoryView.swift */,
 				B00000000000000000000008 /* Info.plist */,
 			);
 			path = MemoASRLocalSpike;
@@ -263,6 +275,10 @@
 				C00000000000000000000018 /* RealtimeStreamManager.swift in Sources */,
 				C00000000000000000000019 /* SenseVoiceCoreMLRunner.swift in Sources */,
 				C00000000000000000000020 /* AppleSpeechRunner.swift in Sources */,
+				C00000000000000000000021 /* TravelLogStore.swift in Sources */,
+				C00000000000000000000022 /* TravelMapView.swift in Sources */,
+				C00000000000000000000023 /* TranslationHistoryStore.swift in Sources */,
+				C00000000000000000000024 /* TranslationHistoryView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

@@ -57,14 +57,14 @@ final class LiveActivityManager: ObservableObject {
         }
     }
 
-    func update(state: MemoASRActivityAttributes.ContentState, force: Bool) {
+    func update(state: MemoASRActivityAttributes.ContentState, force: Bool, minInterval: TimeInterval = 5.0) {
         if activity == nil, let existing = Activity<MemoASRActivityAttributes>.activities.first {
             activity = existing
             isActive = true
         }
         guard let current = activity else { return }
 
-        if !force && Date().timeIntervalSince(lastRoutineUpdate) < 5.0 {
+        if !force && Date().timeIntervalSince(lastRoutineUpdate) < minInterval {
             return
         }
 

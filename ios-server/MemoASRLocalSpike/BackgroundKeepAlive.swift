@@ -2,15 +2,61 @@ import Foundation
 import CoreLocation
 import Combine
 
+enum GPSPrecisionMode: String, CaseIterable, Identifiable {
+    case powerSave
+    case travel
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .powerSave: return "절전 · 3km"
+        case .travel: return "여행 기록 · 25m"
+        }
+    }
+
+    var shortTitle: String {
+        switch self {
+        case .powerSave: return "절전 3km"
+        case .travel: return "여행 25m"
+        }
+    }
+
+    var desiredAccuracy: CLLocationAccuracy {
+        switch self {
+        case .powerSave: return kCLLocationAccuracyThreeKilometers
+        case .travel: return kCLLocationAccuracyNearestTenMeters
+        }
+    }
+
+    var distanceFilter: CLLocationDistance {
+        switch self {
+        case .powerSave: return kCLDistanceFilterNone
+        case .travel: return 25.0
+        }
+    }
+}
+
 @MainActor
 final class BackgroundKeepAlive: NSObject, ObservableObject, CLLocationManagerDelegate {
+    private static let precisionModeDefaultsKey = "memolocal.gps.precisionMode"
+
     @Published private(set) var isRunning: Bool = false
     @Published private(set) var authStatus: CLAuthorizationStatus = .notDetermined
     @Published private(set) var heartbeatCount: Int = 0
     @Published private(set) var uptimeSeconds: Int = 0
+    @Published private(set) var lastLocation: CLLocation?
     @Published private(set) var lastLocationText: String = "없음"
     @Published private(set) var lastLocationDate: Date?
     @Published private(set) var lastError: String?
+    @Published var precisionMode: GPSPrecisionMode {
+        didSet {
+            UserDefaults.standard.set(precisionMode.rawValue, forKey: Self.precisionModeDefaultsKey)
+            applyPrecisionMode()
+        }
+    }
+
+    var onLocationUpdate: ((CLLocation) -> Void)?
 
     private let locationManager = CLLocationManager()
     private var timer: Timer?
@@ -18,22 +64,28 @@ final class BackgroundKeepAlive: NSObject, ObservableObject, CLLocationManagerDe
     private var pendingAlwaysUpgrade: Bool = false
 
     override init() {
+        let savedRaw = UserDefaults.standard.string(forKey: Self.precisionModeDefaultsKey)
+        self.precisionMode = savedRaw.flatMap(GPSPrecisionMode.init(rawValue:)) ?? .travel
         super.init()
         locationManager.delegate = self
-        locationManager.desiredAccuracy = kCLLocationAccuracyThreeKilometers
-        locationManager.distanceFilter = kCLDistanceFilterNone
+        applyPrecisionMode()
         locationManager.pausesLocationUpdatesAutomatically = false
         locationManager.showsBackgroundLocationIndicator = true
         authStatus = locationManager.authorizationStatus
     }
 
+    private func applyPrecisionMode() {
+        locationManager.desiredAccuracy = precisionMode.desiredAccuracy
+        locationManager.distanceFilter = precisionMode.distanceFilter
+    }
+
     var authStatusText: String {
         switch authStatus {
-        case .notDetermined: return "미결정 (NotDetermined)"
-        case .restricted: return "제한됨 (Restricted)"
-        case .denied: return "거부됨 (Denied)"
-        case .authorizedWhenInUse: return "앱 사용 중만 (WhenInUse)"
-        case .authorizedAlways: return "항상 허용 (Always)"
+        case .notDetermined: return "권한 필요"
+        case .restricted: return "시스템 제한됨"
+        case .denied: return "거부됨"
+        case .authorizedWhenInUse: return "앱 사용 중만"
+        case .authorizedAlways: return "항상 허용"
         @unknown default: return "알 수 없음"
         }
     }
@@ -134,9 +186,13 @@ final class BackgroundKeepAlive: NSObject, ObservableObject, CLLocationManagerDe
         let ts = latest.timestamp
         Task { @MainActor [weak self] in
             guard let self else { return }
+            if acc >= 0 {
+                self.lastLocation = latest
+            }
             self.lastLocationText = String(format: "%.4f, %.4f (±%.0fm)", lat, lon, acc)
             self.lastLocationDate = ts
             self.lastError = nil
+            self.onLocationUpdate?(latest)
         }
     }
 

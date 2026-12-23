@@ -3,7 +3,24 @@ import { compressLz4Block } from './lz4.js';
 const WIDTH = 600;
 const HEIGHT = 350;
 const BYTES_PER_ROW = WIDTH / 2; // 300 bytes in GRAY_4
-const MAX_TILE_BYTES = 52500;
+const MAX_TILE_BYTES = 75000;
+const MIN_FRAME_INTERVAL_MS = 120;
+const RETRY_DELAYS_MS = [180, 400];
+const LZ4_UNSUPPORTED_CODES = new Set(['METHOD_NOT_FOUND', 'CAPABILITY_UNAVAILABLE']);
+const NON_RETRYABLE_CODES = new Set([
+  'DEVICE_DISCONNECTED',
+  'PERMISSION_DENIED',
+  'UNAUTHORIZED',
+  'INVALID_REQUEST',
+  'PAYLOAD_TOO_LARGE',
+  'STALE_RUNTIME',
+  'RUNTIME_CLOSED',
+  'RUNTIME_REPLACED',
+]);
+
+function delay(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
 
 function bytesToBase64(bytes) {
   let binary = '';
@@ -68,6 +85,45 @@ function* diffTiles(current, previous) {
       tile,
     };
   }
+}
+
+function wrapAllLines(ctx, text, maxWidth) {
+  const clean = String(text || '').replace(/\s+/g, ' ').trim();
+  if (!clean) return [];
+
+  const lines = [];
+  const hasSpaces = clean.includes(' ');
+  const units = hasSpaces ? clean.split(' ') : Array.from(clean);
+
+  let current = '';
+  for (const unit of units) {
+    const sep = hasSpaces && current ? ' ' : '';
+    const candidate = current + sep + unit;
+    if (ctx.measureText(candidate).width <= maxWidth) {
+      current = candidate;
+      continue;
+    }
+    if (current) {
+      lines.push(current);
+    }
+    if (ctx.measureText(unit).width > maxWidth) {
+      let chunk = '';
+      for (const ch of Array.from(unit)) {
+        if (ctx.measureText(chunk + ch).width <= maxWidth) {
+          chunk += ch;
+        } else {
+          if (chunk) lines.push(chunk);
+          chunk = ch;
+        }
+      }
+      current = chunk;
+    } else {
+      current = unit;
+    }
+  }
+
+  if (current) lines.push(current);
+  return lines;
 }
 
 function wrapTextLines(ctx, text, maxWidth, maxLines) {
@@ -146,6 +202,7 @@ export class GlassesRenderer {
     this.presenting = false;
     this.pendingState = null;
     this.latestState = null;
+    this.lastSentAt = 0;
   }
 
   setLz4Supported(supported) {
@@ -155,6 +212,16 @@ export class GlassesRenderer {
   resetSession() {
     this.pageCreated = false;
     this.previousFrame = null;
+  }
+
+  wrapTranslatedLines(text, displayMode = 'both') {
+    const padX = 28;
+    const maxTextWidth = WIDTH - padX * 2;
+    const font = displayMode === 'translation'
+      ? '700 34px -apple-system, BlinkMacSystemFont, sans-serif'
+      : '700 31px -apple-system, BlinkMacSystemFont, sans-serif';
+    this.ctx.font = font;
+    return wrapAllLines(this.ctx, text, maxTextWidth);
   }
 
   drawLocal(state) {
@@ -237,8 +304,91 @@ export class GlassesRenderer {
     const translated = isInterim && rawTranslated && !rawTranslated.endsWith('…') ? `${rawTranslated} …` : rawTranslated;
     const showBoth = state.displayMode !== 'translation';
     const mainColor = isInterim ? '#00cc00' : '#00ff00';
+    const isRolling = state.captionFlow === 'rolling';
+    const rollingLines = isRolling && Array.isArray(state.rollingLines) ? state.rollingLines : [];
+    const rollingWaiting = Math.max(0, Number(state.rollingWaiting) || 0);
+    const rollingSpeed = Number(state.readingSpeed) || 1.0;
+    const liveInterimSource = (state.liveInterimSource || '').trim();
+    const liveInterimTranslated = (state.liveInterimTranslated || '').trim();
 
-    if (!source && !translated) {
+    if (isRolling && (rollingLines.length > 0 || liveInterimTranslated || (isRealtime && isRecording))) {
+      const showLiveSlot = Boolean(liveInterimTranslated) || (isRealtime && isRecording);
+      const confirmedCapacity = showBoth
+        ? (showLiveSlot ? 2 : 3)
+        : (showLiveSlot ? 3 : 4);
+
+      // Zone 1: Latest trailing source strip
+      if (showBoth && (liveInterimSource || rawSource)) {
+        const topSrc = liveInterimSource || rawSource;
+        ctx.font = '400 19px -apple-system, BlinkMacSystemFont, sans-serif';
+        ctx.fillStyle = '#007700';
+        const wrappedSrc = wrapAllLines(ctx, topSrc, maxTextWidth);
+        const latestSrcLine = wrappedSrc.length > 0 ? wrappedSrc[wrappedSrc.length - 1] : '';
+        if (latestSrcLine) {
+          ctx.fillText(latestSrcLine, padX, 84, maxTextWidth);
+        }
+        ctx.strokeStyle = '#003300';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(padX, 104);
+        ctx.lineTo(WIDTH - padX, 104);
+        ctx.stroke();
+      }
+
+      // Zone 2: Confirmed rolling deck (Bold, high luminance, fixed coordinates)
+      const confirmedFont = showBoth
+        ? '700 31px -apple-system, BlinkMacSystemFont, sans-serif'
+        : '700 34px -apple-system, BlinkMacSystemFont, sans-serif';
+      const lineHeight = showBoth ? 48 : 50;
+      const startY = showBoth ? 138 : 98;
+      const shownConfirmed = rollingLines.slice(0, confirmedCapacity);
+
+      ctx.font = confirmedFont;
+      for (let i = 0; i < shownConfirmed.length; i += 1) {
+        ctx.fillStyle = i === 0 ? '#00ff00' : '#00cc00';
+        ctx.fillText(shownConfirmed[i], padX, startY + i * lineHeight, maxTextWidth);
+      }
+
+      // Zone 3: Pinned unconfirmed live slot (dashed divider, Regular weight, dimmed luminance)
+      if (showLiveSlot) {
+        ctx.save();
+        ctx.setLineDash([6, 6]);
+        ctx.strokeStyle = '#005500';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(padX, 234);
+        ctx.lineTo(WIDTH - padX, 234);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+
+        if (liveInterimTranslated) {
+          const liveBody = liveInterimTranslated.endsWith('…')
+            ? liveInterimTranslated
+            : `${liveInterimTranslated}…`;
+          ctx.font = '400 25px -apple-system, BlinkMacSystemFont, sans-serif';
+          ctx.fillStyle = rollingLines.length > 0 ? '#008800' : '#00aa00';
+          const liveWrapped = wrapAllLines(ctx, `▸ ${liveBody}`, maxTextWidth);
+          const liveTailLine = liveWrapped.length > 0 ? liveWrapped[liveWrapped.length - 1] : '';
+          if (liveTailLine) {
+            ctx.fillText(liveTailLine, padX, 266, maxTextWidth);
+          }
+        } else {
+          ctx.font = '400 20px -apple-system, BlinkMacSystemFont, sans-serif';
+          ctx.fillStyle = '#005500';
+          ctx.fillText('▸ 듣는 중…', padX, 266, maxTextWidth);
+        }
+      }
+
+      // Subtle progress rail right above the footer divider
+      const progress = Math.max(0, Math.min(1, Number(state.rollingProgress) || 0));
+      if (progress > 0) {
+        ctx.fillStyle = '#003300';
+        ctx.fillRect(padX, HEIGHT - 50, maxTextWidth, 3);
+        ctx.fillStyle = '#00cc00';
+        ctx.fillRect(padX, HEIGHT - 50, Math.round(maxTextWidth * progress), 3);
+      }
+    } else if (!source && !translated) {
       ctx.fillStyle = '#00bb00';
       ctx.font = '600 25px -apple-system, BlinkMacSystemFont, sans-serif';
       const emptyMsg = isRecording
@@ -309,7 +459,12 @@ export class GlassesRenderer {
     ctx.fillText(footerLeft, padX, HEIGHT - 23);
 
     ctx.textAlign = 'right';
-    ctx.fillText(showBoth ? '원문+번역' : '번역만', WIDTH - padX, HEIGHT - 23);
+    if (isRolling) {
+      const extra = rollingWaiting > 0 ? ` (+${rollingWaiting})` : '';
+      ctx.fillText(`롤링 ${rollingSpeed.toFixed(1)}x${extra}`, WIDTH - padX, HEIGHT - 23);
+    } else {
+      ctx.fillText(showBoth ? '원문+번역' : '번역만', WIDTH - padX, HEIGHT - 23);
+    }
 
     // Mirror to phone UI preview canvas
     if (this.previewCtx) {
@@ -333,14 +488,53 @@ export class GlassesRenderer {
       let stats = { bytes: 0, calls: 0, compressed: false };
       while (current) {
         this.pendingState = null;
-        this.drawLocal(current);
-        stats = await this.#pushCanvasToGlasses();
+
+        if (this.lastSentAt > 0) {
+          const waitMs = Math.max(0, MIN_FRAME_INTERVAL_MS - (Date.now() - this.lastSentAt));
+          if (waitMs > 0) {
+            await delay(waitMs);
+            if (this.pendingState) {
+              current = this.pendingState;
+              this.pendingState = null;
+            }
+          }
+        }
+
+        for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt += 1) {
+          this.drawLocal(current);
+          try {
+            stats = await this.#pushCanvasToGlasses();
+            if (stats.calls > 0) {
+              this.lastSentAt = Date.now();
+            }
+            break;
+          } catch (error) {
+            this.previousFrame = null;
+            if (NON_RETRYABLE_CODES.has(error?.code)) {
+              this.pageCreated = false;
+              this.pendingState = null;
+              throw error;
+            }
+            if (this.pendingState) {
+              break;
+            }
+            if (attempt < RETRY_DELAYS_MS.length) {
+              if (attempt === 1) {
+                this.pageCreated = false;
+              }
+              await delay(RETRY_DELAYS_MS[attempt]);
+              if (this.pendingState) {
+                break;
+              }
+              continue;
+            }
+            throw error;
+          }
+        }
+
         current = this.pendingState;
       }
       return { sent: true, ...stats };
-    } catch (error) {
-      this.previousFrame = null;
-      throw error;
     } finally {
       this.presenting = false;
     }
@@ -378,7 +572,7 @@ export class GlassesRenderer {
             compressed = true;
             sentLz4 = true;
           } catch (err) {
-            if (err?.code === 'DEVICE_DISCONNECTED') throw err;
+            if (!LZ4_UNSUPPORTED_CODES.has(err?.code)) throw err;
             this.lz4Enabled = false;
           }
         }

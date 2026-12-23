@@ -47,6 +47,25 @@ struct EngineSelectResponse: Codable, Sendable {
     let engineStates: [String: String]
 }
 
+struct LogItemDTO: Codable, Sendable {
+    let timestamp: String
+    let method: String
+    let path: String
+    let status: Int
+    let appState: String
+    let elapsedMs: Int
+    let summary: String
+}
+
+struct LogsResponse: Codable, Sendable {
+    let ok: Bool
+    let activeEngine: String
+    let appState: String
+    let requestCount: Int
+    let recentCaptions: [MemoASRActivityAttributes.CaptionItem]
+    let logs: [LogItemDTO]
+}
+
 struct ErrorResponse: Codable, Sendable {
     let ok: Bool
     let error: String
@@ -65,6 +84,7 @@ struct SnapshotProvider: Sendable {
     let onInferenceFinish: @MainActor @Sendable (_ result: ASRRunResult?, _ error: String?) -> Void
     let onRemotePhase: @MainActor @Sendable (_ phase: String, _ label: String) -> Void
     let onEngineSelect: @MainActor @Sendable (_ backend: ASRBackend, _ shouldLoad: Bool) -> Void
+    let getLogs: @MainActor @Sendable () -> LogsResponse
 }
 
 final class LocalHTTPServer: @unchecked Sendable {
@@ -559,13 +579,15 @@ final class LocalHTTPServer: @unchecked Sendable {
             let interimRaw = request.query["interim"]?.lowercased()
             let interimEnabled = req?.interimEnabled ?? (interimRaw != "0" && interimRaw != "false")
             let backend = ASRBackend.parse(req?.engine ?? request.query["engine"])
+            let appleMode = AppleLiveMode.parse(req?.appleMode ?? request.query["appleMode"])
             do {
                 let res = try await streamManager.startSession(
                     lang: lang,
                     target: target,
                     profile: profile,
                     interimEnabled: interimEnabled,
-                    backend: backend
+                    backend: backend,
+                    appleMode: appleMode
                 )
                 sendJSON(status: 200, statusText: "OK", payload: res, on: connection)
                 await snapshotProvider.onLog(ServerLogEntry(
@@ -643,6 +665,10 @@ final class LocalHTTPServer: @unchecked Sendable {
             }
             _ = await streamManager.cancelSession(sessionId: sessionId)
             sendJSON(status: 200, statusText: "OK", payload: ["ok": true], on: connection)
+
+        case ("GET", "/logs"):
+            let logsPayload = await snapshotProvider.getLogs()
+            sendJSON(status: 200, statusText: "OK", payload: logsPayload, on: connection)
 
         default:
             let err = ErrorResponse(ok: false, error: "not_found")

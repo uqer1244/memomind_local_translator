@@ -240,6 +240,23 @@ actor ASREngine {
         states[target] = .idle
     }
 
+    @available(iOS 26.0, *)
+    func createAppleLiveStream(
+        language: String?,
+        mode: AppleLiveMode = .dictation,
+        onTranscript: @escaping @Sendable (_ text: String, _ isFinal: Bool) -> Void
+    ) async throws -> any AppleLiveStreaming {
+        guard case .ready = states[.apple] ?? .idle,
+              let runner = appleRunner else {
+            throw ASREngineError.modelNotLoaded
+        }
+        return try await runner.createLiveStreamSession(
+            language: language,
+            mode: mode,
+            onTranscript: onTranscript
+        )
+    }
+
     func setTestAudio(wavURL: URL) throws -> Double {
         let data = try Data(contentsOf: wavURL)
         let samples = try Self.decodeAudioTo16kMonoFloat(data)

@@ -5,7 +5,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>MemoASR Spike</string>
+	<string>MemoLocal</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -56,5 +56,16 @@
 	</dict>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>MemoLocal Deep Link</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>memoasrspike</string>
+			</array>
+		</dict>
+	</array>
 </dict>
 </plist>
