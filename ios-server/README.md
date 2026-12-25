@@ -37,7 +37,7 @@ MemoMind One 스마트 안경용 온디바이스 다국어 음성 인식(ASR) �
 - `SenseVoiceSmall INT8` 및 `Qwen3-ASR 0.6B`: MLX와 Metal GPU 명령이 iOS 백그라운드에서 실행되지 않아(`BackgroundExecutionNotPermitted`) CoreML 모델은 `.cpuAndNeuralEngine`, 전처리·임베딩은 `.cpuOnly`로 고정
 - 오프라인 번역: iOS 26 이상 `TranslationSession(installedSource:target:)`으로 시스템 데몬에서 처리해 앱 RAM 추가 점유 없이 실행 (모니터링 대상 언어쌍 10종: `en`, `ja`, `zh-Hans`, `es`, `fr`, `de`, `it`, `pt`, `ru`, `ar` → `ko`)
 - 입력 오디오 포맷: WAV(`RIFF`), PCM16 LE, `GMOP` 프레이밍 16kHz 모노 Opus(`"GMOP"` 4바이트 매직 + `[u16be 길이 + 패킷]` 반복, CoreAudio `AVAudioConverter(kAudioFormatOpus)` 디코딩)
-- 4탭 앱 UI: `서버`(2×2 상태·토글 타일, 확정/LIVE 구분 자막 모니터, 읽기 전용 `활성 언어` 연동 배지, 접이식 언어팩·진단 테스트 및 진단용 언어 선택, 로그 필터), `안경 HUD`(`600×350 GRAY_4` 본질형 최신 3줄 시뮬레이터, 로컬 iPhone 마이크 16kHz PCM16 실시간 스트리밍, EN/JA 데모, 외부 미러링, 전체 화면 모달), `번역 기록`(검색·언어쌍 칩·날짜 그룹·Markdown 내보내기), `여행 지도`(`MapKit` 이중 스트로크 경로·50m 스팟 클러스터링·전체 화면 보기·GPX 1.1 내보내기)
+- 4탭 앱 UI: `홈`(`음성 엔진`·`GPS 경로`·`아일랜드` 상태·토글 타일, 확정/LIVE 구분 자막 모니터, 읽기 전용 `활성 언어` 연동 배지, 접이식 언어팩·진단 테스트 및 진단용 언어 선택 — 백그라운드 `:18649` HTTP 서버는 자동 유지), `안경 HUD`(`600×350 GRAY_4` 본질형 최신 3줄 시뮬레이터, 로컬 iPhone 마이크 16kHz PCM16 실시간 스트리밍, EN/JA 데모, 외부 미러링, 전체 화면 모달), `번역 기록`(검색·언어쌍 칩·날짜 그룹·Markdown 내보내기), `여행 지도`(`MapKit` 이중 스트로크 경로·50m 스팟 클러스터링·전체 화면 보기·GPX 1.1 내보내기)
 - Dynamic Island 및 잠금화면 Live Activity: Apple HIG 기준 적응형 투명 카드, 시맨틱 상태 색상, AOD(`isLuminanceReduced`) 대응, Expanded 좌상단 2줄 헤더(`상태` + `GPS`/경고 배지)로 긴 자막 시 하단 잘림 방지, Xcode `#Preview` 4종 포함
 - 시뮬레이터 전용(`#if targetEnvironment(simulator)`) 데모 로더 및 `-ui-demo` / `-ui-demo-phase` / `-ui-tab` 런치 인자 지원 (실기기 빌드 미포함)
 

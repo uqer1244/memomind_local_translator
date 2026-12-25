@@ -27,7 +27,6 @@ final class SpikeViewModel: ObservableObject {
     @Published var logs: [ServerLogEntry] = []
     @Published var isBenchmarking: Bool = false
     @Published var lastBenchmarkText: String = ""
-    @Published var copiedToast: String?
 
     @Published var currentPhase: String = "unloaded"
     @Published var currentStatusLabel: String = "로딩전"
@@ -435,10 +434,6 @@ final class SpikeViewModel: ObservableObject {
         )
     }
 
-    func clearServerLogs() {
-        logs.removeAll()
-    }
-
     func refreshPackStatuses() {
         Task { [weak self] in
             guard let self else { return }
@@ -549,18 +544,6 @@ final class SpikeViewModel: ObservableObject {
 
     func startServer() {
         server?.start()
-    }
-
-    func stopServer() {
-        server?.stop()
-    }
-
-    func toggleServer() {
-        if isServerRunning {
-            stopServer()
-        } else {
-            startServer()
-        }
     }
 
     func selectBackend(_ backend: ASRBackend) {
@@ -845,19 +828,6 @@ final class SpikeViewModel: ObservableObject {
         }
     }
 
-    func copyCurl(ip: String) {
-        let cmd = "curl http://\(ip):\(LocalHTTPServer.defaultPort)/health"
-        UIPasteboard.general.string = cmd
-        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-        copiedToast = "curl 명령어 복사됨"
-        Task {
-            try? await Task.sleep(nanoseconds: 1_800_000_000)
-            if self.copiedToast == "curl 명령어 복사됨" {
-                self.copiedToast = nil
-            }
-        }
-    }
-
     func openAppSettings() {
         guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
         UIApplication.shared.open(url)
@@ -1021,14 +991,6 @@ final class SpikeViewModel: ObservableObject {
     #endif
 }
 
-private enum ServerLogFilter: String, CaseIterable, Identifiable {
-    case all = "전체"
-    case translation = "번역"
-    case errors = "오류"
-
-    var id: String { rawValue }
-}
-
 struct ContentView: View {
     @StateObject private var vm = SpikeViewModel()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -1044,16 +1006,9 @@ struct ContentView: View {
         #endif
         return 0
     }()
-    @State private var logFilter: ServerLogFilter = .all
     @State private var showLanguagePacks: Bool = false
     @State private var didAutoExpandPacks: Bool = false
     @State private var showDiagnostics: Bool = false
-
-    private static let logTimeFormatter: DateFormatter = {
-        let df = DateFormatter()
-        df.dateFormat = "HH:mm:ss"
-        return df
-    }()
 
     var body: some View {
         TabView(selection: $selectedTab) {
@@ -1062,8 +1017,6 @@ struct ContentView: View {
                     liveStatusDashboardSection
                     speechAndTranslationSection
                     GPSSectionView(keepAlive: vm.keepAlive, toggleGPS: vm.toggleGPS, openSettings: vm.openAppSettings)
-                    serverAddressesSection
-                    logSection
                 }
                 .listStyle(.insetGrouped)
                 .navigationTitle("MemoLocal")
@@ -1118,19 +1071,6 @@ struct ContentView: View {
                         .accessibilityLabel("상태 새로고침")
                     }
                 }
-                .overlay(alignment: .bottom) {
-                    if let toast = vm.copiedToast {
-                        Label(toast, systemImage: "checkmark.circle.fill")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.primary)
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 9)
-                            .background(.regularMaterial, in: Capsule())
-                            .shadow(color: .black.opacity(0.12), radius: 8, y: 3)
-                            .padding(.bottom, 14)
-                            .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
-                    }
-                }
                 .onChange(of: vm.packStatuses.count) { _, _ in
                     if !didAutoExpandPacks && !vm.packStatuses.isEmpty {
                         let installedCount = vm.packStatuses.filter { $0.status == "installed" }.count
@@ -1142,7 +1082,7 @@ struct ContentView: View {
                 }
             }
             .tabItem {
-                Label("서버", systemImage: "waveform.circle")
+                Label("홈", systemImage: "waveform.circle")
             }
             .tag(0)
 
@@ -1173,22 +1113,7 @@ struct ContentView: View {
 
     private var liveStatusDashboardSection: some View {
         Section("실시간 현황") {
-            let columns = [
-                GridItem(.flexible(), spacing: 10),
-                GridItem(.flexible(), spacing: 10),
-            ]
-
-            LazyVGrid(columns: columns, spacing: 10) {
-                StatusTileButton(
-                    icon: "network",
-                    title: "로컬 서버",
-                    value: vm.isServerRunning ? "실행 중 · :\(LocalHTTPServer.defaultPort)" : "중지됨",
-                    tint: vm.isServerRunning ? .green : .red,
-                    isActive: vm.isServerRunning
-                ) {
-                    vm.toggleServer()
-                }
-
+            VStack(spacing: 10) {
                 StatusTileButton(
                     icon: "cpu",
                     title: "음성 엔진",
@@ -1201,24 +1126,26 @@ struct ContentView: View {
                     }
                 }
 
-                StatusTileButton(
-                    icon: "location.fill",
-                    title: "GPS 경로",
-                    value: vm.keepAlive.isRunning ? vm.keepAlive.precisionMode.shortTitle : "꺼짐",
-                    tint: vm.keepAlive.isRunning ? (vm.keepAlive.precisionMode == .travel ? .green : .orange) : .secondary,
-                    isActive: vm.keepAlive.isRunning
-                ) {
-                    vm.toggleGPS()
-                }
+                HStack(spacing: 10) {
+                    StatusTileButton(
+                        icon: "location.fill",
+                        title: "GPS 경로",
+                        value: vm.keepAlive.isRunning ? vm.keepAlive.precisionMode.shortTitle : "꺼짐",
+                        tint: vm.keepAlive.isRunning ? (vm.keepAlive.precisionMode == .travel ? .green : .orange) : .secondary,
+                        isActive: vm.keepAlive.isRunning
+                    ) {
+                        vm.toggleGPS()
+                    }
 
-                StatusTileButton(
-                    icon: "rectangle.topthird.inset.filled",
-                    title: "아일랜드",
-                    value: vm.liveActivity.isActive ? "활성" : "비활성",
-                    tint: vm.liveActivity.isActive ? .purple : .secondary,
-                    isActive: vm.liveActivity.isActive
-                ) {
-                    vm.toggleLiveActivity()
+                    StatusTileButton(
+                        icon: "rectangle.topthird.inset.filled",
+                        title: "아일랜드",
+                        value: vm.liveActivity.isActive ? "활성" : "비활성",
+                        tint: vm.liveActivity.isActive ? .purple : .secondary,
+                        isActive: vm.liveActivity.isActive
+                    ) {
+                        vm.toggleLiveActivity()
+                    }
                 }
             }
             .listRowInsets(EdgeInsets(top: 10, leading: 12, bottom: 10, trailing: 12))
@@ -1236,8 +1163,6 @@ struct ContentView: View {
                 telemetryItem(label: "여유 RAM", value: formattedRAM(vm.availableMemoryMB), tint: .primary)
                 Divider().frame(height: 16)
                 telemetryItem(label: "발열", value: localizedThermalState(vm.thermalState), tint: thermalColor(vm.thermalState))
-                Divider().frame(height: 16)
-                telemetryItem(label: "누적 요청", value: "\(vm.requestCount)건", tint: .primary)
                 Spacer(minLength: 0)
             }
             .padding(.vertical, 2)
@@ -1580,155 +1505,6 @@ struct ContentView: View {
         }
     }
 
-    // MARK: - Section 4: Local Server Addresses
-
-    private var serverAddressesSection: some View {
-        Section("로컬 서버 주소 (포트 \(LocalHTTPServer.defaultPort))") {
-            if let err = vm.serverError {
-                Label(err, systemImage: "exclamationmark.triangle.fill")
-                    .font(.caption)
-                    .foregroundStyle(.red)
-            }
-
-            if vm.localIPs.isEmpty {
-                Text("활성 네트워크 인터페이스가 없습니다.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            } else {
-                ForEach(vm.localIPs) { info in
-                    HStack(spacing: 8) {
-                        VStack(alignment: .leading, spacing: 3) {
-                            HStack(spacing: 6) {
-                                Text(info.label)
-                                    .font(.caption.weight(.semibold))
-                                Text(info.interfaceName)
-                                    .font(.caption2.monospaced())
-                                    .padding(.horizontal, 5)
-                                    .padding(.vertical, 1)
-                                    .background(Color(.tertiarySystemFill), in: Capsule())
-                                    .foregroundStyle(.secondary)
-                            }
-                            Text("http://\(info.ip):\(LocalHTTPServer.defaultPort)/health")
-                                .font(.caption.monospaced())
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.85)
-                        }
-                        Spacer(minLength: 4)
-                        Button {
-                            vm.copyCurl(ip: info.ip)
-                        } label: {
-                            Image(systemName: "doc.on.doc")
-                                .font(.subheadline)
-                                .foregroundStyle(Color.accentColor)
-                                .frame(minWidth: 44, minHeight: 44)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .padding(.trailing, -8)
-                        .accessibilityLabel("\(info.label) curl 명령어 복사")
-                    }
-                }
-            }
-        }
-    }
-
-    // MARK: - Section 5: Server Request Logs
-
-    private var filteredServerLogs: [ServerLogEntry] {
-        let base: [ServerLogEntry]
-        switch logFilter {
-        case .all:
-            base = vm.logs
-        case .translation:
-            base = vm.logs.filter {
-                $0.path.contains("/stream/final")
-                    || $0.path.contains("/translate")
-                    || $0.path.contains("/transcribe")
-                    || $0.path.contains("/benchmark")
-            }
-        case .errors:
-            base = vm.logs.filter { $0.status >= 400 }
-        }
-        return Array(base.prefix(15))
-    }
-
-    private var logSection: some View {
-        Section {
-            Picker("필터", selection: $logFilter) {
-                ForEach(ServerLogFilter.allCases) { mode in
-                    Text(mode.rawValue).tag(mode)
-                }
-            }
-            .pickerStyle(.segmented)
-
-            let shown = filteredServerLogs
-            if shown.isEmpty {
-                VStack(spacing: 4) {
-                    Image(systemName: "tray")
-                        .font(.title3)
-                        .foregroundStyle(.secondary)
-                    Text(vm.logs.isEmpty ? "아직 수신된 요청이 없습니다." : "선택한 조건의 로그가 없습니다.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 12)
-            } else {
-                ForEach(shown) { entry in
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack(spacing: 6) {
-                            Text(Self.logTimeFormatter.string(from: entry.timestamp))
-                                .font(.caption2.monospacedDigit())
-                                .foregroundStyle(.secondary)
-                            Text(entry.appState == "background" ? "BG" : "FG")
-                                .font(.caption2.weight(.bold))
-                                .padding(.horizontal, 5)
-                                .padding(.vertical, 1)
-                                .background(
-                                    (entry.appState == "background" ? Color.purple : Color.blue).opacity(0.16),
-                                    in: Capsule()
-                                )
-                                .foregroundStyle(entry.appState == "background" ? .purple : .blue)
-                            Text("\(entry.method) \(entry.path)")
-                                .font(.caption2.monospaced().weight(.semibold))
-                                .lineLimit(1)
-                            Spacer(minLength: 4)
-                            Text("\(entry.status)")
-                                .font(.caption2.monospacedDigit().weight(.bold))
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 1)
-                                .background(
-                                    (entry.status >= 400 ? Color.red : Color.green).opacity(0.16),
-                                    in: Capsule()
-                                )
-                                .foregroundStyle(entry.status >= 400 ? .red : .green)
-                            Text("\(entry.elapsedMs)ms")
-                                .font(.caption2.monospacedDigit())
-                                .foregroundStyle(.secondary)
-                        }
-                        Text(entry.summary)
-                            .font(.caption2.monospaced())
-                            .foregroundStyle(.secondary)
-                            .lineLimit(2)
-                    }
-                    .padding(.vertical, 2)
-                }
-            }
-        } header: {
-            HStack {
-                Text("서버 요청 로그 (\(vm.logs.count))")
-                Spacer()
-                if !vm.logs.isEmpty {
-                    Button("지우기") {
-                        vm.clearServerLogs()
-                    }
-                    .font(.caption.weight(.semibold))
-                    .textCase(nil)
-                }
-            }
-        }
-    }
 }
 
 private struct StatusTileButton: View {
