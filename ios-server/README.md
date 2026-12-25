@@ -8,12 +8,12 @@ MemoMind One 스마트 안경용 온디바이스 다국어 음성 인식(ASR) �
 
 ```text
 안경 마이크 (Opus 16kHz)
-  → MemoMind iOS 앱 (Web 플러그인 local-translator v0.2.7)
+  → MemoMind iOS 앱 (Web 플러그인 local-translator v0.2.8)
   → http://127.0.0.1:18649 (MemoLocal / MemoASRLocalSpike)
   → STT 3종 선택 (Apple STT / SenseVoiceSmall INT8 / Qwen3-ASR 0.6B)
-  → Apple Translation (오프라인 데몬, 완료·진행 중 Task 캐시 공유)
-  → 3-Zone GRAY_4 / LZ4 프레임
-  → web_bridge.gmp (안경 HUD) + Dynamic Island / 잠금화면 Live Activity + 번역 기록 / 여행 지도
+  → Apple Translation (오프라인 데몬, 16슬롯 LRU 캐시·Task 공유)
+  → 본질형 최신 3줄 GRAY_4 / LZ4 프레임
+  → web_bridge.gmp (안경 HUD) + 앱 내 안경 HUD 시뮬레이터 + Live Activity + 번역 기록 / 여행 지도
 ```
 
 ## 화면 예시
@@ -28,16 +28,16 @@ MemoMind One 스마트 안경용 온디바이스 다국어 음성 인식(ASR) �
 
 - 외부 SwiftPM 의존성 0개 구성 (`CoreML`, `Accelerate`, `AVFoundation`, `Speech`, `Translation`, `NaturalLanguage`, `CoreLocation`, `MapKit`, `Network`, `ActivityKit`, `WidgetKit`, `SwiftUI`)
 - `Apple STT` 연속 스트리밍: `DictationTranscriber([.volatileResults, .frequentFinalization])` 기본(`dictation`) 및 `SpeechTranscriber([.volatileResults, .fastResults])`(`speech`) 선택, 영구 `AVAudioConverter`로 100ms 청크 연속 입력(`.noDataNow` 반환)
-- 절 경계 마이크로 커밋 및 앵커 기반 중복 방지: `isFinal` 시 앞 단어 수정으로 인한 중복 출력 방지
-- 번역 캐시 및 진행 중 `Task` 공유: 실시간(`interim`)과 확정(`final`) 문장이 일치할 때 중복 번역을 생략해 `캐시 0ms` 반환
-- 번역 세션 워밍업: `/stream/start` 시점에 언어쌍 `TranslationSession`을 먼저 데우고(`AppleTranslationService.warm`), 세션이 유지되는 동안 25초마다 갱신해 45초 유휴 뒤 다시 발생하던 첫 자막 2~3초 지연을 차단
+- 프로필 연동 문장·절 단위 커밋(`LiveCommitTuning`) 및 앵커 기반 중복 방지: `media` / `conversation`(기본) / `lecture`별 임계값·호흡 멈춤 확정(`650ms` / `800ms` / `1,100ms`), 종결/쉼표 분리, EN·JA·KO 경계 정교화
+- 16슬롯 LRU 번역 캐시 및 진행 중 `Task` 공유: 실시간(`interim`)과 확정(`final`) 문장이 일치할 때 중복 번역을 생략해 `캐시 0ms` 반환
+- 유휴 조건부 워밍업 및 `interim` 경합 완화: `/stream/start` 시점 워밍업 뒤 25초 주기 갱신은 감지된 언어쌍(`liveWarmSource`) 기준 20초 이상 유휴일 때만 실행(`minIdleSec`). `interim` 디바운스 `200ms`, `final` 대기·실행 중 `interim` 양보
 - 확정 문장 배치 번역: 이전 요청 대기 중 쌓인 `final` 조각을 줄바꿈으로 이어 한 번에 번역하고(`translateLiveBatch`), 응답 줄 수가 맞지 않거나 실패하면 조각별 순차 번역으로 폴백 (직렬 대기 제거, 짧은 조각에 인접 문맥 반영)
 - 문장부호 정리: 세그먼트 머리에 남은 이전 문장 종결부호를 제거하고, 번역할 내용이 없는 `final`은 이벤트를 내보내지 않음
 - 커밋 임계값 상수화: 영어 `liveFallbackMinUnits = 6`, 일본어·중국어 `liveGuardCJKChars = 2` / `liveCJKPunctMinIndex = 3` / `liveCJKBoundaryMinUnits = 8` / `liveCJKScanStart = 5`, 실시간 번역 최소 `liveCJKInterimMinChars = 3`
 - `SenseVoiceSmall INT8` 및 `Qwen3-ASR 0.6B`: MLX와 Metal GPU 명령이 iOS 백그라운드에서 실행되지 않아(`BackgroundExecutionNotPermitted`) CoreML 모델은 `.cpuAndNeuralEngine`, 전처리·임베딩은 `.cpuOnly`로 고정
 - 오프라인 번역: iOS 26 이상 `TranslationSession(installedSource:target:)`으로 시스템 데몬에서 처리해 앱 RAM 추가 점유 없이 실행 (모니터링 대상 언어쌍 10종: `en`, `ja`, `zh-Hans`, `es`, `fr`, `de`, `it`, `pt`, `ru`, `ar` → `ko`)
 - 입력 오디오 포맷: WAV(`RIFF`), PCM16 LE, `GMOP` 프레이밍 16kHz 모노 Opus(`"GMOP"` 4바이트 매직 + `[u16be 길이 + 패킷]` 반복, CoreAudio `AVAudioConverter(kAudioFormatOpus)` 디코딩)
-- 3탭 앱 UI: `서버`(2×2 상태·토글 타일, 확정/LIVE 구분 자막 모니터, 읽기 전용 `활성 언어` 연동 배지, 접이식 언어팩·진단 테스트 및 진단용 언어 선택, 로그 필터), `번역 기록`(검색·언어쌍 칩·날짜 그룹·Markdown 내보내기), `여행 지도`(`MapKit` 이중 스트로크 경로·50m 스팟 클러스터링·전체 화면 보기·GPX 1.1 내보내기)
+- 4탭 앱 UI: `서버`(2×2 상태·토글 타일, 확정/LIVE 구분 자막 모니터, 읽기 전용 `활성 언어` 연동 배지, 접이식 언어팩·진단 테스트 및 진단용 언어 선택, 로그 필터), `안경 HUD`(`600×350 GRAY_4` 본질형 최신 3줄 시뮬레이터, 로컬 iPhone 마이크 16kHz PCM16 실시간 스트리밍, EN/JA 데모, 외부 미러링, 전체 화면 모달), `번역 기록`(검색·언어쌍 칩·날짜 그룹·Markdown 내보내기), `여행 지도`(`MapKit` 이중 스트로크 경로·50m 스팟 클러스터링·전체 화면 보기·GPX 1.1 내보내기)
 - Dynamic Island 및 잠금화면 Live Activity: Apple HIG 기준 적응형 투명 카드, 시맨틱 상태 색상, AOD(`isLuminanceReduced`) 대응, Expanded 좌상단 2줄 헤더(`상태` + `GPS`/경고 배지)로 긴 자막 시 하단 잘림 방지, Xcode `#Preview` 4종 포함
 - 시뮬레이터 전용(`#if targetEnvironment(simulator)`) 데모 로더 및 `-ui-demo` / `-ui-demo-phase` / `-ui-tab` 런치 인자 지원 (실기기 빌드 미포함)
 
@@ -151,6 +151,8 @@ Xcode에서 열 때는 두 타깃(`MemoASRLocalSpike`, `MemoASRLocalSpikeWidget`
 | `TranslationHistoryView.swift` | `번역 기록` 탭 검색·언어쌍 필터 칩·날짜 그룹·복사·삭제 UI |
 | `TravelLogStore.swift` | 이동 경로 및 50m 스팟 클러스터링 저장, 역지오코딩, GPX 1.1 내보내기 |
 | `TravelMapView.swift` | `여행 지도` 탭 `MapKit` 경로·스팟 핀·전체 화면 지도·상세 시트 UI |
+| `GlassesHUDSimulator.swift` | `안경 HUD` 탭 상태·로컬 마이크 16kHz PCM16 캡처·최신 3줄 롤링/애니메이션·EN/JA 데모 |
+| `GlassesHUDSimulatorView.swift` | 본질형 `600×350 GRAY_4` Canvas 렌더러·조작·설정·이벤트 기록·전체 화면 모달 UI |
 | `LocalHTTPServer.swift` | `NWListener` 기반 `:18649` HTTP 서버 및 라우팅 |
 | `ASREngine.swift` | 3종 STT 엔진 통합 액터, WAV/PCM16/`GMOP` Opus 디코딩 |
 | `AppleSpeechRunner.swift` | iOS 26 `DictationTranscriber` / `SpeechTranscriber` 연속 스트리밍 STT |

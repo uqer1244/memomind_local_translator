@@ -98,9 +98,15 @@ const state = {
   savedBeforeReply: null,
   history: [],
   rollingQueue: [],
-  rollingTimer: null,
-  rollingLineStartMs: 0,
-  rollingLineDurationMs: 0,
+  nextLineId: 1,
+  nextSentenceId: 0,
+  exitingLines: [],
+  scrollShiftCount: 0,
+  previousLineAges: {},
+  scrollProgress: 1,
+  enteringLineIds: new Set(),
+  enterProgress: 1,
+  animTimers: [],
   activeCapture: null,
   captureStopping: false,
   captureCancelled: false,
@@ -184,13 +190,22 @@ function updateControls() {
   updateVadMeter();
 }
 
-const BASE_READING_CPS = 13.5; // effective chars per second at 1.0x
-const MAX_ROLLING_LINES = 14;
+const MAX_ROLLING_LINES = 3;
+const TERMINAL_PUNCT_RE = /[.?!。？！…]["'”’)\]]*$/;
 
 function getReadingSpeed() {
   const raw = Number(ui.readingSpeed?.value);
-  if (!Number.isFinite(raw)) return 1.6;
+  if (!Number.isFinite(raw)) return 1.0;
   return Math.max(0.5, Math.min(4.0, Math.round(raw * 10) / 10));
+}
+
+function getRollingVisibleMax() {
+  return MAX_ROLLING_LINES;
+}
+
+function isNoSpaceTargetLang() {
+  const key = String(ui.targetLang?.value || '').trim().toLowerCase();
+  return ['japanese', 'ja', 'chinese', 'zh', 'zh-hans', 'zh-hant'].includes(key);
 }
 
 function updateReadingSpeedLabel() {
@@ -214,110 +229,155 @@ function effectiveCharCount(text) {
 
 function computeLineDurationMs(lineText, queueLen, visibleLines) {
   const speed = getReadingSpeed();
-  const eff = Math.max(4, effectiveCharCount(lineText));
+  const eff = Math.max(8, effectiveCharCount(lineText));
   let ms = (eff / (BASE_READING_CPS * speed)) * 1000;
 
-  if (queueLen > visibleLines + 4) {
-    ms *= 0.45;
-  } else if (queueLen > visibleLines + 1) {
-    ms *= 0.65;
-  } else if (queueLen > visibleLines) {
-    ms *= 0.82;
+  const overflow = Math.max(0, queueLen - visibleLines);
+  if (overflow >= 6) {
+    ms *= 0.6;
+  } else if (overflow >= 3) {
+    ms *= 0.78;
+  } else if (overflow >= 1) {
+    ms *= 0.92;
   }
 
-  return Math.max(180, Math.min(1800, Math.round(ms)));
+  const minMs = Math.max(450, Math.round(1100 / Math.max(1, speed)));
+  const maxMs = Math.min(5500, Math.round(3600 / Math.min(1, speed)));
+  return Math.max(minMs, Math.min(maxMs, Math.round(ms)));
+}
+
+function clearAnimTimers() {
+  if (Array.isArray(state.animTimers)) {
+    for (const id of state.animTimers) clearTimeout(id);
+  }
+  state.animTimers = [];
+}
+
+function startScrollAnim(droppedLines, shiftCount, prevAges, newIds) {
+  clearAnimTimers();
+  state.exitingLines = droppedLines;
+  state.scrollShiftCount = shiftCount;
+  state.previousLineAges = prevAges;
+  state.enteringLineIds = newIds;
+  state.enterProgress = 1;
+  state.scrollProgress = 0.35;
+  state.animTimers.push(setTimeout(() => {
+    state.scrollProgress = 0.72;
+    void renderHud();
+  }, 120));
+  state.animTimers.push(setTimeout(() => {
+    state.scrollProgress = 1;
+    state.exitingLines = [];
+    state.scrollShiftCount = 0;
+    state.enteringLineIds = new Set();
+    state.previousLineAges = {};
+    state.animTimers = [];
+    void renderHud();
+  }, 240));
+}
+
+function startEnterAnim(newIds, prevAges) {
+  if (!newIds || newIds.size === 0) return;
+  clearAnimTimers();
+  state.exitingLines = [];
+  state.scrollShiftCount = 0;
+  state.scrollProgress = 1;
+  state.previousLineAges = prevAges;
+  state.enteringLineIds = newIds;
+  state.enterProgress = 0.45;
+  state.animTimers.push(setTimeout(() => {
+    state.enterProgress = 1;
+    state.enteringLineIds = new Set();
+    state.previousLineAges = {};
+    state.animTimers = [];
+    void renderHud();
+  }, 120));
 }
 
 function clearRollingQueue() {
-  if (state.rollingTimer) {
-    clearTimeout(state.rollingTimer);
-    state.rollingTimer = null;
-  }
+  clearAnimTimers();
   state.rollingQueue = [];
-  state.rollingLineStartMs = 0;
-  state.rollingLineDurationMs = 0;
+  state.nextSentenceId = 0;
+  state.exitingLines = [];
+  state.scrollShiftCount = 0;
+  state.previousLineAges = {};
+  state.scrollProgress = 1;
+  state.enteringLineIds = new Set();
+  state.enterProgress = 1;
   state.liveInterimSource = '';
   state.liveInterimTranslated = '';
   state.liveInterimSegId = 0;
 }
 
-function getRollingProgress() {
-  if (!state.rollingQueue.length || !state.rollingLineDurationMs) return 0;
-  const elapsed = Date.now() - state.rollingLineStartMs;
-  return Math.max(0.05, Math.min(1, elapsed / state.rollingLineDurationMs));
-}
-
-function scheduleNextRollingStep(preserveStart = false) {
-  if (state.rollingTimer) {
-    clearTimeout(state.rollingTimer);
-    state.rollingTimer = null;
-  }
-  if (state.rollingQueue.length === 0) {
-    state.rollingLineStartMs = 0;
-    state.rollingLineDurationMs = 0;
-    return;
-  }
-
-  const showBoth = ui.displayMode.value !== 'translation';
-  const showLiveSlot = Boolean(state.liveInterimTranslated) || state.isRealtimeSession;
-  const visibleMax = showBoth
-    ? (showLiveSlot ? 2 : 3)
-    : (showLiveSlot ? 3 : 4);
-  const currentLine = state.rollingQueue[0];
-  const baseMs = computeLineDurationMs(currentLine, state.rollingQueue.length, visibleMax);
-  const holdMs = state.rollingQueue.length === 1 ? Math.max(Math.round(baseMs * 1.15), 800) : baseMs;
-
-  if (!preserveStart || !state.rollingLineStartMs) {
-    state.rollingLineStartMs = Date.now();
-  }
-  state.rollingLineDurationMs = holdMs;
-  const remaining = preserveStart
-    ? Math.max(80, holdMs - (Date.now() - state.rollingLineStartMs))
-    : holdMs;
-
-  state.rollingTimer = setTimeout(() => {
-    state.rollingTimer = null;
-    if (state.rollingQueue.length === 0) return;
-    state.rollingQueue.shift();
-    if (state.rollingQueue.length > 0) {
-      scheduleNextRollingStep(false);
-    } else {
-      state.rollingLineStartMs = 0;
-      state.rollingLineDurationMs = 0;
-    }
-    void renderHud();
-  }, remaining);
-}
-
 function enqueueRollingText(text) {
   const clean = String(text || '').trim();
   if (!clean) return;
-  const lines = renderer.wrapTranslatedLines(clean, ui.displayMode.value);
-  if (!lines.length) return;
 
-  const wasEmpty = state.rollingQueue.length === 0;
-  const wasSingleTail = state.rollingQueue.length === 1;
-  for (const line of lines) {
-    state.rollingQueue.push(line);
+  const prevCount = state.rollingQueue.length;
+  const prevAges = {};
+  for (let i = 0; i < prevCount; i += 1) {
+    const item = state.rollingQueue[i];
+    if (item && typeof item === 'object') {
+      prevAges[item.id] = (prevCount - 1) - i;
+    }
   }
+
+  const newIds = new Set();
+
+  if (state.rollingQueue.length > 0) {
+    const lastItem = state.rollingQueue[state.rollingQueue.length - 1];
+    const lastText = typeof lastItem === 'string' ? lastItem : lastItem.text;
+    if (!TERMINAL_PUNCT_RE.test(lastText)) {
+      state.rollingQueue.pop();
+      const sid = typeof lastItem === 'object' ? lastItem.sentenceId : state.nextSentenceId;
+      const prevId = typeof lastItem === 'object' ? lastItem.id : state.nextLineId++;
+      const sep = isNoSpaceTargetLang() ? '' : ' ';
+      const mergedLines = renderer.wrapTranslatedLines(lastText + sep + clean, ui.displayMode.value);
+      for (let idx = 0; idx < mergedLines.length; idx += 1) {
+        const id = idx === 0 ? prevId : state.nextLineId++;
+        state.rollingQueue.push({ id, text: mergedLines[idx], sentenceId: sid });
+        if (idx > 0) {
+          newIds.add(id);
+        }
+      }
+    } else {
+      state.nextSentenceId += 1;
+      const sid = state.nextSentenceId;
+      const lines = renderer.wrapTranslatedLines(clean, ui.displayMode.value);
+      for (let idx = 0; idx < lines.length; idx += 1) {
+        const id = state.nextLineId++;
+        state.rollingQueue.push({ id, text: lines[idx], sentenceId: sid });
+        newIds.add(id);
+      }
+    }
+  } else {
+    state.nextSentenceId += 1;
+    const sid = state.nextSentenceId;
+    const lines = renderer.wrapTranslatedLines(clean, ui.displayMode.value);
+    for (let idx = 0; idx < lines.length; idx += 1) {
+      const id = state.nextLineId++;
+      state.rollingQueue.push({ id, text: lines[idx], sentenceId: sid });
+      newIds.add(id);
+    }
+  }
+
   if (state.rollingQueue.length > MAX_ROLLING_LINES) {
-    state.rollingQueue.splice(0, state.rollingQueue.length - MAX_ROLLING_LINES);
-  }
-
-  if (wasEmpty) {
-    scheduleNextRollingStep(false);
-  } else if (wasSingleTail) {
-    scheduleNextRollingStep(true);
+    const overflow = state.rollingQueue.length - MAX_ROLLING_LINES;
+    const dropped = state.rollingQueue.splice(0, overflow);
+    const survivingIds = new Set(state.rollingQueue.map((item) => item.id));
+    const visibleNewIds = new Set(Array.from(newIds).filter((id) => survivingIds.has(id)));
+    startScrollAnim(dropped.slice(-MAX_ROLLING_LINES), Math.min(overflow, MAX_ROLLING_LINES), prevAges, visibleNewIds);
+  } else if (newIds.size > 0) {
+    startEnterAnim(newIds, prevAges);
   }
 }
 
 function buildHudState() {
   state.langPair = buildLangPair();
-  const showBoth = ui.displayMode.value !== 'translation';
-  const showLiveSlot = Boolean(state.liveInterimTranslated) || (state.isRealtimeSession && Boolean(state.activeCapture));
-  const visibleMax = showBoth
-    ? (showLiveSlot ? 2 : 3)
-    : (showLiveSlot ? 3 : 4);
+  const visibleLines = state.rollingQueue.slice(0, MAX_ROLLING_LINES);
+  const latestSentenceId = visibleLines.length > 0
+    ? (typeof visibleLines[visibleLines.length - 1] === 'object' ? visibleLines[visibleLines.length - 1].sentenceId : 0)
+    : 0;
   return {
     phase: state.phase,
     statusLabel: state.statusLabel,
@@ -331,9 +391,16 @@ function buildHudState() {
     isRealtime: state.isRealtimeSession,
     replyMode: state.replyMode,
     captionFlow: ui.captionFlow?.value || 'rolling',
-    rollingLines: state.rollingQueue.slice(0, visibleMax),
-    rollingWaiting: Math.max(0, state.rollingQueue.length - visibleMax),
-    rollingProgress: getRollingProgress(),
+    rollingLines: visibleLines,
+    latestSentenceId,
+    exitingLines: state.exitingLines,
+    scrollShiftCount: state.scrollShiftCount,
+    previousLineAges: state.previousLineAges,
+    scrollProgress: state.scrollProgress,
+    enteringLineIds: Array.from(state.enteringLineIds || []),
+    enterProgress: state.enterProgress,
+    rollingWaiting: 0,
+    rollingProgress: 0,
     readingSpeed: getReadingSpeed(),
     liveInterimSource: state.liveInterimSource,
     liveInterimTranslated: state.liveInterimTranslated,
@@ -348,7 +415,7 @@ function clearVadHudTimer() {
 }
 
 function scheduleVadHudRender() {
-  const rollingBusy = ui.captionFlow?.value === 'rolling' && state.rollingQueue.length > 0;
+  const rollingBusy = ui.captionFlow?.value === 'rolling' && state.rollingQueue.length > getRollingVisibleMax();
   if (rollingBusy && !state.liveInterimTranslated) {
     return;
   }
@@ -356,7 +423,7 @@ function scheduleVadHudRender() {
   state.vadHudTimer = setTimeout(() => {
     state.vadHudTimer = null;
     void renderHud();
-  }, 150);
+  }, 250);
 }
 
 async function renderHud() {
@@ -460,6 +527,7 @@ async function saveSettings() {
       pickupMode: ui.pickupMode.value,
       interimEnabled: ui.interimEnabled.checked,
       noiseReduction: ui.noiseReduction.checked,
+      pacingDefaultsMigrated: true,
     });
   } catch {
     // Optional storage failure should never break translation.
@@ -488,6 +556,17 @@ async function loadSettings() {
     if (typeof value.pickupMode === 'string') ui.pickupMode.value = value.pickupMode;
     if (typeof value.interimEnabled === 'boolean') ui.interimEnabled.checked = value.interimEnabled;
     if (typeof value.noiseReduction === 'boolean') ui.noiseReduction.checked = value.noiseReduction;
+
+    if (!value.pacingDefaultsMigrated) {
+      if (value.readingSpeed === 1.6) {
+        ui.readingSpeed.value = '1.0';
+        updateReadingSpeedLabel();
+      }
+      if (value.vadProfile === 'media') {
+        ui.vadProfile.value = 'conversation';
+      }
+      void saveSettings();
+    }
   } catch {
     // Ignore optional storage load error.
   }
@@ -1258,9 +1337,6 @@ ui.btnClearHistory.addEventListener('click', () => {
 
 ui.readingSpeed?.addEventListener('input', () => {
   updateReadingSpeedLabel();
-  if (state.rollingQueue.length > 0) {
-    scheduleNextRollingStep(true);
-  }
   renderer.drawLocal(buildHudState());
 });
 ui.readingSpeed?.addEventListener('change', () => {

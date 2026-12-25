@@ -8,10 +8,10 @@
 
 ![iOS](https://img.shields.io/badge/iOS-26.0%2B-000000?style=flat-square&logo=apple&logoColor=white)
 ![Swift](https://img.shields.io/badge/Swift-5.0-F05138?style=flat-square&logo=swift&logoColor=white)
-![Plugin](https://img.shields.io/badge/plugin-v0.2.7-007700?style=flat-square)
+![Plugin](https://img.shields.io/badge/plugin-v0.2.8-007700?style=flat-square)
 [![License](https://img.shields.io/badge/License-CC_BY--NC_4.0-8A8A8A?style=flat-square)](LICENSE)
 
-[개요](#개요) • [동작 구조](#동작-구조) • [저장소 구성](#저장소-구성) • [화면 예시](#화면-예시) • [음성 인식 엔진](#음성-인식-엔진-3종) • [실시간 통역](#실시간-스트리밍-통역-v027) • [빠른 시작](#빠른-시작) • [실측 결과](#실측-결과) • [제약](#제약-및-확인-상태)
+[개요](#개요) • [동작 구조](#동작-구조) • [저장소 구성](#저장소-구성) • [화면 예시](#화면-예시) • [음성 인식 엔진](#음성-인식-엔진-3종) • [실시간 통역](#실시간-스트리밍-통역-v028) • [빠른 시작](#빠른-시작) • [실측 결과](#실측-결과) • [제약](#제약-및-확인-상태)
 
 </div>
 
@@ -22,7 +22,7 @@
 - **온디바이스 처리** — 음성 인식과 번역은 모두 기기 안에서 끝난다(`SpeechAnalyzer`, `TranslationSession`, CoreML 모델). 네트워크는 최초 실행 시 번역팩·모델 다운로드에만 필요하다.
 - **엔진 3종 선택** — 기본 `Apple STT`(가장 빠르고 여유 RAM이 가장 큼), 자동 언어 감지가 필요하면 `SenseVoiceSmall INT8`, 10개국어 이상을 다뤄야 하면 `Qwen3-ASR 0.6B`.
 - **문장 끝을 기다리지 않는 통역** — 100ms 청크 연속 스트리밍, 의미 단위 마이크로 커밋, 번역 세션 워밍업과 확정 문장 배치 번역으로 첫 자막 지연을 줄였다.
-- **안경 HUD + iOS 앱** — 3-Zone 안경 자막, 번역 기록·검색·내보내기, 여행 지도(GPX), Dynamic Island / 잠금화면 Live Activity.
+- **안경 HUD + iOS 앱** — 미니멀 최신 3줄 안경 자막(단계별 밝기·슬라이드업), 앱 내 안경 HUD 시뮬레이터, 번역 기록·검색·내보내기, 여행 지도(GPX), Dynamic Island / 잠금화면 Live Activity.
 
 > [!IMPORTANT]
 > 실기기 **iOS 26.0 이상**이 필요하다. 배포 타깃은 iOS 18.0이지만 `SpeechAnalyzer`·`TranslationSession` 경로가 iOS 26 API를 쓴다. 안경 마이크 수음은 MemoMind iOS 앱이 **포그라운드**일 때만 동작하고, iOS 백그라운드에서는 Metal GPU 실행이 막힌다.
@@ -31,12 +31,12 @@
 
 ```text
 안경 마이크 (Opus 16kHz)
-  → MemoMind iOS 앱 (Web 플러그인 local-translator v0.2.7)
+  → MemoMind iOS 앱 (Web 플러그인 local-translator v0.2.8)
   → http://127.0.0.1:18649 (MemoLocal / MemoASRLocalSpike)
   → STT 3종 선택 (Apple STT 연속 스트리밍 / SenseVoiceSmall INT8 / Qwen3-ASR 0.6B)
-  → Apple Translation (오프라인 데몬, 완료·진행 중 Task 캐시 공유)
-  → 3-Zone GRAY_4 / LZ4 프레임
-  → web_bridge.gmp (안경 HUD) + Dynamic Island / 잠금화면 Live Activity + 번역 기록 / 여행 지도
+  → Apple Translation (오프라인 데몬, 16슬롯 LRU 캐시·Task 공유)
+  → 본질형 최신 3줄 GRAY_4 / LZ4 프레임
+  → web_bridge.gmp (안경 HUD) + 앱 내 안경 HUD 시뮬레이터 + Live Activity + 번역 기록 / 여행 지도
 ```
 
 ## 저장소 구성
@@ -44,8 +44,8 @@
 | 경로 | 설명 |
 | --- | --- |
 | `ios-server/` | iOS 로컬 서버 Xcode 프로젝트 (`MemoASRLocalSpike`, `MemoASRLocalSpikeWidget`, 외부 SwiftPM 의존성 0개) |
-| `web-plugin/` | MemoMind PhoneSDK Bridge 2.0 Web 플러그인 소스 (`com.memolocal.translator` v0.2.7) |
-| `dist/local-translator-0.2.7.mmpkg` | MemoMind Desktop Studio 임포트용 빌드 패키지 (8개 파일, 35,833바이트) |
+| `web-plugin/` | MemoMind PhoneSDK Bridge 2.0 Web 플러그인 소스 (`com.memolocal.translator` v0.2.8) |
+| `dist/local-translator-0.2.8.mmpkg` | MemoMind Desktop Studio 임포트용 빌드 패키지 (8개 파일, 36,631바이트) |
 | `docs/images/` | iOS 앱(`MemoLocal`) 라이트/다크 모드 화면 예시 이미지 |
 | `LICENSE` | 직접 작성한 소스코드·문서용 CC BY-NC 4.0 (비상업적 이용·공유 허용, 상업적 이용·재배포 금지) |
 
@@ -81,32 +81,36 @@
 > [!TIP]
 > 입력 언어를 미리 지정할 수 있으면 기본값 `apple`이 가장 빠르고 여유 RAM이 크다. 언어를 모르면 `sensevoice`(한·영·일·중 자동 감지), 10개국어 이상을 다뤄야 하면 `qwen`을 고른다.
 
-## 실시간 스트리밍 통역 (`v0.2.7`)
+## 실시간 스트리밍 통역 (`v0.2.8`)
 
 ### 연속 스트리밍 및 번역 파이프라인
 
 - `Apple STT` 연속 스트리밍: VAD 절단 없이 100ms PCM16 청크를 영구 `AVAudioConverter`로 `SpeechAnalyzer`에 직접 입력
 - 모드 선택(`appleMode`): 반응 우선 `dictation`(`DictationTranscriber`, 기본값) 및 정확 우선 `speech`(`SpeechTranscriber`)
-- 단조(monotonic) 절 경계 마이크로 커밋: 문장 끝까지 기다리지 않고 의미 단위(영어 접속·전치 경계, 일본어 조사, 중국어 구두점·절 경계)로 즉시 확정
-- 앵커 기반 접두사 매칭: `isFinal` 시 앞 단어 수정으로 인한 중복 출력 방지
-- 번역 캐시 및 진행 중 `Task` 공유: 실시간(`interim`)과 확정(`final`) 문장이 일치할 때 중복 번역을 생략해 `캐시 0ms` 반환
-- 번역 세션 워밍업: `/stream/start` 시점에 언어쌍 `TranslationSession`을 먼저 데우고, 세션이 유지되는 동안 25초마다 갱신해 45초 유휴 뒤 다시 발생하던 첫 자막 2~3초 지연을 차단
+- 프로필 연동 문장·절 단위 커밋(`LiveCommitTuning`): `media` / `conversation`(기본) / `lecture`별로 커밋 임계값과 호흡 멈춤 확정(`pauseCommitMs`: `650ms` / `800ms` / `1,100ms`)을 분리해 짧은 구절 절단을 줄였다
+- 문장부호·언어별 경계 정교화: 종결부호(`. ? ! 。 ？ ！`)와 쉼표류(`, ; 、 ，`)를 분리하고, 영어 경계어에서 전치사·부정사·단순 연결어를 제외했다. 한국어 종결·연결 어미(`요/다/까/죠/는데/지만/니까/해서` 등)와 일본어 절 종결(`ます/です/から/けど/ので` 등)·`て/で` 경계를 별도로 처리한다
+- 앵커 기반 접두사 매칭: `isFinal` 및 호흡 멈춤 확정(`commitPausedTail`) 시 앞 단어 수정으로 인한 중복 출력 방지
+- 번역 LRU 캐시(16슬롯) 및 진행 중 `Task` 공유: 실시간(`interim`)과 확정(`final`) 문장이 일치할 때 중복 번역을 생략해 `캐시 0ms` 반환
+- 유휴 조건부 워밍업: `/stream/start` 시점에 언어쌍을 먼저 데우고, 이후 25초 주기 갱신은 감지된 언어쌍(`liveWarmSource`) 기준 20초 이상 유휴일 때만 실행해 활성 번역과의 경합을 피한다
+- `interim` 경합 완화: `interim` 디바운스를 `200ms`로 늘리고 `final` 대기·실행 중에는 `interim` 번역을 잠시 양보한다
 - 확정 문장 배치 번역: 이전 요청 대기 중 쌓인 `final` 조각을 줄바꿈으로 이어 한 번에 번역하고, 응답 줄 수가 맞지 않거나 실패하면 조각별 순차 번역으로 폴백 (직렬 대기 제거, 짧은 조각에 인접 문맥 반영)
 - 문장부호 정리: 세그먼트 머리에 남은 이전 문장 종결부호를 제거하고, 번역할 내용이 없는 `final`은 이벤트를 내보내지 않음
-- 커밋 임계값 상수화: 영어 `liveFallbackMinUnits = 6`, 일본어·중국어 `liveGuardCJKChars = 2` / `liveCJKPunctMinIndex = 3` / `liveCJKBoundaryMinUnits = 8` / `liveCJKScanStart = 5`, 실시간 번역 최소 `liveCJKInterimMinChars = 3`
 - `SenseVoice` / `Qwen3` 경로: 적응형 에너지 VAD(`vDSP_rmsqv`, 20ms 프레임, 300ms 프리롤)와 `대화`(0.7초 무음 확정) / `강의·회의`(1.2초 무음 확정) 프리셋 유지
 
-### 안경 HUD (MemoMind One 3-Zone)
+### 안경 HUD (MemoMind One 본질형 최신 3줄)
 
-- 상단 원문 슬롯(`400 19px #007700`), 중앙 확정 롤링 자막(`700 31px/34px #00FF00`·`#00CC00`), 점선 구분선, 하단 고정 실시간 슬롯(`400 25px #008800`, `▸ ...…`)
-- 롤링 읽기 속도 슬라이더(`0.5x–4.0x`, 기본 `1.2x`, 적체 시 가속 따라잡기)
+- 불필요한 크롬 제거: 상단 헤더, 하단 푸터, 구분선, 안내·대기 문구, 화살표 접두사를 모두 없애고 녹음 중 우상단 상태 점 1개(`발화 #00FF00` / `무음 #005500`)만 남겼다
+- 원문 1줄(`원문 + 번역` 모드, `18pt #006600`) + 확정 최신 3줄(`원문 + 번역`: `31pt Bold`, 행간 `56` / `번역만`: `34pt Bold`, 행간 `64`) + 실시간 임시 번역 1줄(`24pt Regular #008800`, 내용 있을 때만)
+- 최신 3줄 즉시 윈도우 및 조각 이어붙이기: 대기 큐와 지연 롤링 타이머를 제거해 4번째 줄이 들어오면 가장 오래된 줄을 즉시 위로 밀어내고, 종결부호 없는 조각은 마지막 줄에 이어 붙여 줄바꿈한다
+- 3단계 밝기 그라데이션(`GRAY_4` 4비트 호환): 과거 `#006600` → 직전 `#00AA00` → 최신 `#00FF00` + 최신 줄 왼쪽 강조 바(`3.5×28`), 줄이 올라갈 때 위치와 밝기가 함께 감쇠하며 Zone 2 클리핑 슬라이드업 애니메이션 적용(웹 플러그인은 BLE 안전한 3단계 스텝)
 - 일시적 `BUSY`/`TIMEOUT` 오류에서 `LZ4`가 영구 비활성화되던 문제 수정, 타일 최대 크기 `75,000`바이트, 최소 프레임 간격 `120ms`, 제한된 재시도(`[180, 400]ms`)
 - `내 답변 전환` 버튼 및 안경 버튼 길게 누르기(대기 중)로 언어 방향 반전
 - 언어 선택 단일화: 듣기·번역 언어는 MemoMind 앱에서 설정하고, 연결·변경·`내 답변 전환` 시 `POST /language`로 iOS 서버 및 Live Activity에 자동 반영
 
-### iOS 앱 3탭 및 Live Activity
+### iOS 앱 4탭 및 Live Activity
 
 - `서버` 탭: 2×2 퀵 상태·토글 타일(`로컬 서버`, `음성 엔진`, `GPS 경로`, `아일랜드`), 확정/LIVE 구분 자막 모니터, MemoMind 앱 연동 `활성 언어` 표시(진단용 언어 선택은 접이식 테스트 그룹 내 배치), `오프라인 언어팩`·`음성·번역 진단 테스트` 접이식 그룹, 요청 로그 필터(`전체`/`번역`/`오류`)
+- `안경 HUD` 탭: `600×350 GRAY_4` Canvas 시뮬레이터, 로컬 iPhone 마이크 16kHz PCM16 실시간 스트리밍(`AVAudioEngine`), 영어(`EN→KO`)·일본어(`JA→KO`) 자막 흐름 데모, 외부 MemoMind 앱 스트림 미러링, 안경 버튼 시뮬레이션(`1회`/`2회`/`길게`), 전체 화면 모달, 실시간 `INTERIM`/`FINAL` 이벤트 기록
 - `번역 기록` 탭: 로컬 JSON(`translation_history_v1.json`, 최대 1,000건), 검색, 언어쌍 필터 칩, 날짜별 그룹, `캐시 0ms` 표시, 복사·스와이프 삭제, Markdown(`.md`) 내보내기
 - `여행 지도` 탭: Apple `MapKit` 이동 경로 `MapPolyline`(이중 외곽선), 50m 단위 번역 스팟 클러스터링 핀, 역지오코딩, 전체 화면 지도 보기, GPX 1.1 내보내기
 - Dynamic Island / 잠금화면 Live Activity: Apple HIG 기준 적응형 투명 카드, 상태별 시맨틱 컬러, AOD(`isLuminanceReduced`) 대응, Expanded 좌상단 2줄 헤더(`상태` + `GPS`/경고 배지)로 긴 자막 시 하단 잘림 방지
@@ -129,7 +133,7 @@
 
 ### 2. MemoMind Desktop Studio 임포트
 
-1. MemoMind Desktop Studio 실행 후 상단 `Import package`로 `dist/local-translator-0.2.7.mmpkg` 선택
+1. MemoMind Desktop Studio 실행 후 상단 `Import package`로 `dist/local-translator-0.2.8.mmpkg` 선택
 2. 페어링용 안경 플러그인은 MemoMind Open Platform SDK의 `GlassSDK/build-host/.build/web_bridge/web_bridge.gmp` 선택
 3. 기기 페어링 및 QR 설치 진행
 
@@ -146,6 +150,24 @@
 
 ※ iPhone 16 Pro · `en_long.wav` (5.93초, Samantha TTS) · 100ms PCM16 청크 스트리밍 · `appState: background` · `bgLocationActive: true`
 ※ 번역 열(`첫 실시간 번역`, `첫 확정 번역`)은 워밍업·배치 번역 적용 전 측정값이다. 원문 인식 열은 현재도 유효하다.
+
+### 문장 우선 커밋·16슬롯 LRU 캐시 실기기 테스트 (`v0.2.8`)
+
+| 시나리오 | 프로필 | `final` 수 | 첫 `interim` | 첫 `final` | 캐시 적중 (`0ms`) | 청크 평균/최대 | `>200ms` 스톨 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| EN → KO (`8.43s`) | `media` | 4 | 1,309ms | 2,506ms | 4 / 4 (100%) | 4.9 / 28.9ms | 0 |
+| EN → KO (`8.43s`) | `conversation` | 3 | 1,305ms | 3,009ms | 3 / 3 (100%) | 4.5 / 30.8ms | 0 |
+| EN → KO (`8.43s`) | `lecture` | 2 | 1,307ms | 7,507ms | 1 / 2 | 4.2 / 9.5ms | 0 |
+| JA → KO (`8.68s`) | `conversation` | 4 | 1,836ms | 3,605ms | 2 / 4 | 4.8 / 31.0ms | 0 |
+| KO → EN (`8.87s`) | `conversation` | 5 | 1,005ms | 6,108ms | 2 / 5 | 4.7 / 23.3ms | 0 |
+
+※ iPhone 16 Pro · iOS 27.2.1 · USB 직결(`169.254.254.47:18649`) · `engine: apple` / `appleMode: dictation` · `appState: active` · `bgLocationActive: true` · 100ms PCM16 청크 · 합성 음성 `Samantha` / `Kyoko` / `Yuna` · 2026-12-25 측정
+
+관찰된 후속 개선 포인트는 다음과 같다.
+
+- EN: `Dictation`이 문장 사이 마침표를 빠뜨리면 `fallbackMinUnits`가 명사구 중간을 자를 수 있다.
+- KO: `Dictation`이 짧은 숨 고르기에 마침표를 찍으면 2어절 조각(`"다음 주."`, `"다시 가."`)이 분리될 수 있다.
+- JA: `Dictation`의 `.frequentFinalization`이 문장 끝 직전에 `isFinal`을 내보내는 사례가 있었다.
 
 ### 실시간 번역 지연 (워밍업·배치 번역 적용 후)
 

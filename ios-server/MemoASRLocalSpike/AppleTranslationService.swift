@@ -41,6 +41,7 @@ enum AppleTranslationError: LocalizedError {
 
 actor AppleTranslationService {
     private var cachedSessions: [String: Any] = [:]
+    private var lastActivityByPair: [String: CFAbsoluteTime] = [:]
 
     private static let monitoredPairs: [(label: String, source: String, target: String)] = [
         ("EN ↔ KO", "en", "ko"),
@@ -202,6 +203,7 @@ actor AppleTranslationService {
         do {
             let session = getOrCreateSession()
             let response = try await session.translate(trimmed)
+            lastActivityByPair[cacheKey] = CFAbsoluteTimeGetCurrent()
             let elapsedMs = Int(((CFAbsoluteTimeGetCurrent() - start) * 1000.0).rounded())
             return TranslationRunResult(
                 ok: true,
@@ -227,6 +229,7 @@ actor AppleTranslationService {
             cachedSessions[cacheKey] = freshSession
             do {
                 let response = try await freshSession.translate(trimmed)
+                lastActivityByPair[cacheKey] = CFAbsoluteTimeGetCurrent()
                 let elapsedMs = Int(((CFAbsoluteTimeGetCurrent() - start) * 1000.0).rounded())
                 return TranslationRunResult(
                     ok: true,
@@ -252,9 +255,23 @@ actor AppleTranslationService {
     /// Pay the pair's cold-start cost before the first live caption needs it.
     /// On device the first translate after an idle period takes 2-3s, which is
     /// longer than the whole commit pipeline, so streaming sessions warm up front.
-    func warm(source: String?, target: String, appState: String) async {
+    /// Pass `minIdleSec` during periodic keep-warm ticks to avoid contending with active traffic.
+    func warm(source: String?, target: String, appState: String, minIdleSec: Double = 0) async {
         let targetId = Self.normalizeLanguageIdentifier(target) ?? "ko"
         let sourceId = Self.normalizeLanguageIdentifier(source) ?? "en"
+
+        let sourceBase = sourceId.split(separator: "-").first.map(String.init) ?? sourceId
+        let targetBase = targetId.split(separator: "-").first.map(String.init) ?? targetId
+        if sourceId.lowercased() == targetId.lowercased() ||
+            (sourceBase.lowercased() == targetBase.lowercased() && sourceBase.lowercased() != "zh") {
+            return
+        }
+
+        let cacheKey = "\(sourceId)->\(targetId)"
+        if minIdleSec > 0, let last = lastActivityByPair[cacheKey], (CFAbsoluteTimeGetCurrent() - last) < minIdleSec {
+            return
+        }
+
         _ = try? await translate(
             text: Self.warmupText,
             source: sourceId,

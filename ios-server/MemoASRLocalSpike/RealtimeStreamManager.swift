@@ -505,15 +505,17 @@ actor RealtimeStreamManager {
         var liveSpeechStartTime: CFAbsoluteTime = 0
         var liveLastRms: Double = 0
         var liveTotalAudioSec: Double = 0
-        var liveCachedKey: String = ""
-        var liveCachedTarget: String? = nil
-        var liveCachedOutcome: LiveTranslationOutcome? = nil
+        var liveTranslationCache: [(key: String, target: String, outcome: LiveTranslationOutcome)] = []
         var liveInFlightKey: String = ""
         var liveInFlightTarget: String? = nil
         var liveInFlightTask: Task<LiveTranslationOutcome, Never>? = nil
         var liveCommittedTailAnchor: [String] = []
         var livePendingFinals: [(segmentId: Int, text: String)] = []
         var liveFinalBatchRunning: Bool = false
+        var liveLatestFullUnits: [String] = []
+        var liveLastTranscriptToken: UInt64 = 0
+        var livePauseCommitTask: Task<Void, Never>? = nil
+        var liveWarmSource: String? = nil
 
         init(id: String, backend: ASRBackend, lang: String?, target: String?, profile: StreamProfile, interimEnabled: Bool) {
             self.id = id
@@ -616,21 +618,26 @@ actor RealtimeStreamManager {
             }
         }
 
+        session.liveWarmSource = normalizedLang ?? (selectedBackend == .apple ? session.liveNormalizedLang : nil)
         sessions[sessionId] = session
 
         // Warm the translation pair now so the first caption does not wait 2-3s
-        // for a cold TranslationSession, then keep it warm: the framework drops an
-        // idle session after ~45s and re-creating it costs the same 2-3s.
+        // for a cold TranslationSession, then keep it warm only while idle: the
+        // framework drops an idle session after ~45s and re-creating it costs 2-3s.
         if let warmTarget = normalizedTarget {
-            let warmSource = normalizedLang ?? session.liveNormalizedLang
+            let initialWarmSource = session.liveWarmSource
             let warmAppState = session.liveAppState
             let service = translationService
             Task.detached { [weak self] in
-                await service.warm(source: warmSource, target: warmTarget, appState: warmAppState)
+                if let initialWarmSource {
+                    await service.warm(source: initialWarmSource, target: warmTarget, appState: warmAppState, minIdleSec: 0)
+                }
                 while true {
                     try? await Task.sleep(nanoseconds: Self.liveKeepWarmNs)
                     guard let self, await self.isSessionAlive(sessionId) else { return }
-                    await service.warm(source: warmSource, target: warmTarget, appState: warmAppState)
+                    if let warmSource = await self.currentWarmSource(sessionId: sessionId) {
+                        await service.warm(source: warmSource, target: warmTarget, appState: warmAppState, minIdleSec: 20.0)
+                    }
                 }
             }
         }
@@ -714,6 +721,8 @@ actor RealtimeStreamManager {
 
         if #available(iOS 26.0, *),
            let live = session.appleLiveSession as? any AppleLiveStreaming {
+            session.livePauseCommitTask?.cancel()
+            session.livePauseCommitTask = nil
             await live.finish()
             session.appleLiveSession = nil
             await session.liveFinalTask?.value
@@ -747,6 +756,8 @@ actor RealtimeStreamManager {
             return false
         }
         session.cancelled = true
+        session.livePauseCommitTask?.cancel()
+        session.livePauseCommitTask = nil
         session.liveInterimDebounceTask?.cancel()
         session.liveInterimDebounceTask = nil
         session.pendingEvents.removeAll()
@@ -771,9 +782,16 @@ actor RealtimeStreamManager {
         let availableMemoryMB: Int
     }
 
-    private static let livePunctuationSet: Set<Character> = [
-        ".", "?", "!", ",", ";", "。", "？", "！", "、", "，"
+    private static let liveTerminalPunctSet: Set<Character> = [
+        ".", "?", "!", "。", "？", "！"
     ]
+
+    private static let liveSoftPunctSet: Set<Character> = [
+        ",", ";", "、", "，"
+    ]
+
+    private static let livePunctuationSet: Set<Character> =
+        liveTerminalPunctSet.union(liveSoftPunctSet)
 
     private static let liveInterimStopwords: Set<String> = [
         "the", "a", "an", "to", "of", "in", "on", "at", "and", "or", "but", "so",
@@ -782,14 +800,20 @@ actor RealtimeStreamManager {
     ]
 
     private static let liveEnglishBoundaryWords: Set<String> = [
-        "that", "which", "who", "whom", "whose", "where", "when", "while",
-        "because", "since", "although", "though", "unless", "until", "if",
-        "so", "but", "and", "or", "yet", "for", "with", "without", "from",
-        "into", "about", "after", "before", "during", "through", "between",
-        "under", "over", "to"
+        "because", "although", "though", "unless", "until", "however", "whereas",
+        "while", "when", "whenever", "where", "wherever", "which", "since",
+        "but", "so", "yet", "if"
     ]
 
-    private static let jaPostParticles: Set<String> = ["は", "が", "を", "に", "で", "て", "も"]
+    private static let koBoundarySuffixes: [String] = [
+        "거든요", "잖아요", "요", "다", "까", "죠", "네요", "군요",
+        "는데", "은데", "ㄴ데", "지만", "니까", "면서", "해서", "거든"
+    ]
+
+    private static let jaClauseEndings2: Set<String> = [
+        "ます", "です", "した", "せん", "ない", "から", "けど", "ので", "のに", "って", "ても", "れば"
+    ]
+    private static let jaTeLinkers: Set<String> = ["て", "で"]
     private static let jaContinuationNext: Set<String> = [
         "ら", "す", "る", "い", "っ", "ん", "れ", "し", "き", "ま", "な", "の", "て", "で", "た", "だ"
     ]
@@ -799,23 +823,81 @@ actor RealtimeStreamManager {
     ]
     private static let zhCutAfter: Set<String> = ["了", "吗", "呢", "吧"]
 
-    // Speed-first simultaneous-interpretation tuning. Lower values commit earlier:
-    // shorter latency, higher risk of locking in a misrecognized unit.
-    private static let liveGuardWords = 1          // trailing words left uncommitted (EN)
-    private static let liveGuardCJKChars = 2       // trailing chars left uncommitted (JA/ZH)
-    private static let livePunctMinIndex = 1       // min unit index for a punctuation commit (EN)
-    private static let liveBoundaryMinUnits = 3    // min units before scanning boundary words (EN)
-    private static let liveBoundaryScanStart = 1   // boundary word scan start index (EN)
-    private static let liveFallbackMinUnits = 6    // min units before a forced commit (EN)
-    private static let liveCJKPunctMinIndex = 3
-    private static let liveCJKBoundaryMinUnits = 8
-    private static let liveCJKScanStart = 5
-    private static let liveCJKFallbackMinUnits = 12
-    private static let liveInterimDebounceNs: UInt64 = 15_000_000
+    private struct LiveCommitTuning: Sendable {
+        let guardWords: Int
+        let guardCJKChars: Int
+        let terminalPunctMinIndex: Int
+        let softPunctMinIndex: Int
+        let boundaryMinUnits: Int
+        let boundaryScanStart: Int
+        let fallbackMinUnits: Int
+        let cjkTerminalPunctMinIndex: Int
+        let cjkSoftPunctMinIndex: Int
+        let cjkBoundaryMinUnits: Int
+        let cjkScanStart: Int
+        let cjkFallbackMinUnits: Int
+        let pauseCommitMs: Int
+
+        static func forProfile(_ profile: StreamProfile) -> LiveCommitTuning {
+            switch profile {
+            case .media:
+                return LiveCommitTuning(
+                    guardWords: 1,
+                    guardCJKChars: 2,
+                    terminalPunctMinIndex: 1,
+                    softPunctMinIndex: 3,
+                    boundaryMinUnits: 7,
+                    boundaryScanStart: 4,
+                    fallbackMinUnits: 11,
+                    cjkTerminalPunctMinIndex: 3,
+                    cjkSoftPunctMinIndex: 6,
+                    cjkBoundaryMinUnits: 12,
+                    cjkScanStart: 8,
+                    cjkFallbackMinUnits: 18,
+                    pauseCommitMs: 650
+                )
+            case .conversation:
+                return LiveCommitTuning(
+                    guardWords: 2,
+                    guardCJKChars: 3,
+                    terminalPunctMinIndex: 1,
+                    softPunctMinIndex: 5,
+                    boundaryMinUnits: 10,
+                    boundaryScanStart: 6,
+                    fallbackMinUnits: 16,
+                    cjkTerminalPunctMinIndex: 3,
+                    cjkSoftPunctMinIndex: 9,
+                    cjkBoundaryMinUnits: 16,
+                    cjkScanStart: 10,
+                    cjkFallbackMinUnits: 24,
+                    pauseCommitMs: 800
+                )
+            case .lecture:
+                return LiveCommitTuning(
+                    guardWords: 2,
+                    guardCJKChars: 3,
+                    terminalPunctMinIndex: 1,
+                    softPunctMinIndex: 7,
+                    boundaryMinUnits: 14,
+                    boundaryScanStart: 8,
+                    fallbackMinUnits: 22,
+                    cjkTerminalPunctMinIndex: 3,
+                    cjkSoftPunctMinIndex: 12,
+                    cjkBoundaryMinUnits: 20,
+                    cjkScanStart: 14,
+                    cjkFallbackMinUnits: 32,
+                    pauseCommitMs: 1100
+                )
+            }
+        }
+    }
+
+    private static let liveInterimDebounceNs: UInt64 = 200_000_000
     private static let liveKeepWarmNs: UInt64 = 25_000_000_000
     private static let liveCJKInterimMinChars = 3  // 1-2 char CJK tails translate to noise
+    private static let liveCacheMaxEntries = 16
 
-    private static func shouldTranslateInterim(_ text: String, isCJKNoSpace: Bool) -> Bool {
+    private static func shouldTranslateInterim(_ text: String, lang: String, isCJKNoSpace: Bool) -> Bool {
         guard Self.hasTranslatableContent(text) else { return false }
         if isCJKNoSpace {
             return text.count >= Self.liveCJKInterimMinChars
@@ -824,6 +906,9 @@ actor RealtimeStreamManager {
         if words.count >= 2 { return true }
         guard let first = words.first else { return false }
         let lower = first.trimmingCharacters(in: .punctuationCharacters).lowercased()
+        if lang.lowercased().hasPrefix("ko") {
+            return lower.count >= 2
+        }
         return first.count >= 3 && !liveInterimStopwords.contains(lower)
     }
 
@@ -925,6 +1010,11 @@ actor RealtimeStreamManager {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let isCJKNoSpace = Self.isCJKNoSpaceLanguage(session.liveNormalizedLang)
         let units = Self.splitLiveUnits(trimmed, isCJKNoSpace: isCJKNoSpace)
+        session.liveLastTranscriptToken &+= 1
+        session.liveLatestFullUnits = units
+        session.livePauseCommitTask?.cancel()
+        session.livePauseCommitTask = nil
+
         var startIdx = Self.resolveCommittedStartIndex(
             units: units,
             committedCount: session.liveCommittedUnits,
@@ -953,60 +1043,93 @@ actor RealtimeStreamManager {
             }
             session.liveCommittedUnits = 0
             session.liveCommittedTailAnchor.removeAll(keepingCapacity: true)
+            session.liveLatestFullUnits.removeAll(keepingCapacity: true)
             return
         }
 
-        // Volatile word-by-word update: CMT/SASST-inspired monotonic clause-boundary micro-commit.
+        // Volatile word-by-word update: sentence/clause-first commit tuned by StreamProfile.
+        let tuning = LiveCommitTuning.forProfile(session.profile)
         var commitCount = 0
         if !isCJKNoSpace {
-            let guardCount = Self.liveGuardWords
+            let guardCount = tuning.guardWords
             let safeEnd = max(0, remaining.count - guardCount)
-            var lastPunctIdx: Int? = nil
+            var lastTerminalPunctIdx: Int? = nil
+            var lastSoftPunctIdx: Int? = nil
             for idx in 0..<remaining.count {
-                if let lastCh = remaining[idx].last, Self.livePunctuationSet.contains(lastCh) {
-                    lastPunctIdx = idx
+                guard let lastCh = remaining[idx].last else { continue }
+                if Self.liveTerminalPunctSet.contains(lastCh) {
+                    lastTerminalPunctIdx = idx
+                } else if Self.liveSoftPunctSet.contains(lastCh) {
+                    lastSoftPunctIdx = idx
                 }
             }
-            if let idx = lastPunctIdx, idx >= Self.livePunctMinIndex {
+            if let idx = lastTerminalPunctIdx,
+               let lastCh = remaining[idx].last,
+               idx >= tuning.terminalPunctMinIndex || (idx == 0 && (lastCh == "?" || lastCh == "!")) {
                 commitCount = idx + 1
-            } else if remaining.count >= Self.liveBoundaryMinUnits && safeEnd > Self.liveBoundaryScanStart {
+            } else if let idx = lastSoftPunctIdx, idx >= tuning.softPunctMinIndex {
+                commitCount = idx + 1
+            } else if remaining.count >= tuning.boundaryMinUnits && safeEnd > tuning.boundaryScanStart {
+                let isKo = session.liveNormalizedLang.lowercased().hasPrefix("ko")
                 var bestBoundary: Int? = nil
-                for idx in Self.liveBoundaryScanStart..<safeEnd {
+                for idx in tuning.boundaryScanStart..<safeEnd {
                     let stem = remaining[idx].trimmingCharacters(in: .punctuationCharacters).lowercased()
-                    if Self.liveEnglishBoundaryWords.contains(stem) {
-                        bestBoundary = idx
+                    if isKo {
+                        if stem.count >= 2 && Self.koBoundarySuffixes.contains(where: { stem.hasSuffix($0) }) {
+                            bestBoundary = idx + 1
+                        }
+                    } else {
+                        if Self.liveEnglishBoundaryWords.contains(stem) {
+                            bestBoundary = idx
+                        }
                     }
                 }
                 if let boundaryIdx = bestBoundary {
                     commitCount = boundaryIdx
-                } else if remaining.count >= Self.liveFallbackMinUnits {
+                } else if remaining.count >= tuning.fallbackMinUnits {
                     commitCount = remaining.count - guardCount
                 }
-            } else if remaining.count >= Self.liveFallbackMinUnits {
+            } else if remaining.count >= tuning.fallbackMinUnits {
                 commitCount = remaining.count - guardCount
             }
         } else {
-            let guardCount = Self.liveGuardCJKChars
+            let guardCount = tuning.guardCJKChars
             let safeEnd = max(0, remaining.count - guardCount)
-            var lastPunctIdx: Int? = nil
+            var lastTerminalPunctIdx: Int? = nil
+            var lastSoftPunctIdx: Int? = nil
             for idx in 0..<remaining.count {
-                if let lastCh = remaining[idx].last, Self.livePunctuationSet.contains(lastCh) {
-                    lastPunctIdx = idx
+                guard let lastCh = remaining[idx].last else { continue }
+                if Self.liveTerminalPunctSet.contains(lastCh) {
+                    lastTerminalPunctIdx = idx
+                } else if Self.liveSoftPunctSet.contains(lastCh) {
+                    lastSoftPunctIdx = idx
                 }
             }
-            if let idx = lastPunctIdx, idx >= Self.liveCJKPunctMinIndex {
+            if let idx = lastTerminalPunctIdx, idx >= tuning.cjkTerminalPunctMinIndex {
                 commitCount = idx + 1
-            } else if remaining.count >= Self.liveCJKBoundaryMinUnits && safeEnd > Self.liveCJKScanStart {
+            } else if let idx = lastSoftPunctIdx, idx >= tuning.cjkSoftPunctMinIndex {
+                commitCount = idx + 1
+            } else if remaining.count >= tuning.cjkBoundaryMinUnits && safeEnd > tuning.cjkScanStart {
                 let isJa = session.liveNormalizedLang.lowercased().hasPrefix("ja")
                 var bestBoundary: Int? = nil
-                for idx in Self.liveCJKScanStart..<safeEnd {
-                    if isJa {
-                        if Self.jaPostParticles.contains(remaining[idx]),
-                           idx + 1 < remaining.count,
-                           !Self.jaContinuationNext.contains(remaining[idx + 1]) {
+                if isJa {
+                    for idx in tuning.cjkScanStart..<safeEnd where idx >= 1 {
+                        let pair = remaining[idx - 1] + remaining[idx]
+                        if Self.jaClauseEndings2.contains(pair) {
                             bestBoundary = idx + 1
                         }
-                    } else {
+                    }
+                    if bestBoundary == nil {
+                        for idx in tuning.cjkScanStart..<safeEnd {
+                            if Self.jaTeLinkers.contains(remaining[idx]),
+                               idx + 1 < remaining.count,
+                               !Self.jaContinuationNext.contains(remaining[idx + 1]) {
+                                bestBoundary = idx + 1
+                            }
+                        }
+                    }
+                } else {
+                    for idx in tuning.cjkScanStart..<safeEnd {
                         if Self.zhCutAfter.contains(remaining[idx]) {
                             bestBoundary = idx + 1
                         } else if Self.zhCutBefore.contains(remaining[idx]) {
@@ -1016,10 +1139,10 @@ actor RealtimeStreamManager {
                 }
                 if let boundaryIdx = bestBoundary {
                     commitCount = boundaryIdx
-                } else if remaining.count >= Self.liveCJKFallbackMinUnits {
+                } else if remaining.count >= tuning.cjkFallbackMinUnits {
                     commitCount = remaining.count - guardCount
                 }
-            } else if remaining.count >= Self.liveCJKFallbackMinUnits {
+            } else if remaining.count >= tuning.cjkFallbackMinUnits {
                 commitCount = remaining.count - guardCount
             }
         }
@@ -1044,10 +1167,21 @@ actor RealtimeStreamManager {
             }
         }
 
+        if !remaining.isEmpty {
+            let token = session.liveLastTranscriptToken
+            let sid = session.id
+            let pauseNs = UInt64(tuning.pauseCommitMs) * 1_000_000
+            session.livePauseCommitTask = Task {
+                try? await Task.sleep(nanoseconds: pauseNs)
+                guard !Task.isCancelled else { return }
+                await self.commitPausedTail(sessionId: sid, expectedToken: token)
+            }
+        }
+
         if session.interimEnabled {
             let tailText = Self.joinLiveUnits(remaining, isCJKNoSpace: isCJKNoSpace)
             let allowInterim = session.target == nil
-                || Self.shouldTranslateInterim(tailText, isCJKNoSpace: isCJKNoSpace)
+                || Self.shouldTranslateInterim(tailText, lang: session.liveNormalizedLang, isCJKNoSpace: isCJKNoSpace)
             if allowInterim && !tailText.isEmpty && tailText != session.liveLastVolatileTail {
                 session.liveLastVolatileTail = tailText
                 session.livePendingInterimText = tailText
@@ -1068,6 +1202,67 @@ actor RealtimeStreamManager {
         }
     }
 
+    private func commitPausedTail(sessionId: String, expectedToken: UInt64) {
+        guard let session = sessions[sessionId],
+              !session.cancelled,
+              session.liveLastTranscriptToken == expectedToken else {
+            return
+        }
+        session.livePauseCommitTask = nil
+        let units = session.liveLatestFullUnits
+        guard !units.isEmpty else { return }
+
+        let isCJKNoSpace = Self.isCJKNoSpaceLanguage(session.liveNormalizedLang)
+        var startIdx = Self.resolveCommittedStartIndex(
+            units: units,
+            committedCount: session.liveCommittedUnits,
+            anchor: session.liveCommittedTailAnchor,
+            isCJKNoSpace: isCJKNoSpace
+        )
+        while startIdx < units.count, Self.isPunctuationOnlyUnit(units[startIdx]) {
+            startIdx += 1
+        }
+        let remaining = Array(units[startIdx...])
+        guard !remaining.isEmpty else { return }
+
+        let commitText = Self.joinLiveUnits(remaining, isCJKNoSpace: isCJKNoSpace)
+        guard Self.hasTranslatableContent(commitText) else { return }
+
+        session.liveCommittedUnits = startIdx + remaining.count
+        session.liveCommittedTailAnchor.append(contentsOf: remaining.map(Self.normalizeAnchorUnit))
+        if session.liveCommittedTailAnchor.count > 4 {
+            session.liveCommittedTailAnchor = Array(session.liveCommittedTailAnchor.suffix(4))
+        }
+        session.liveInterimDebounceTask?.cancel()
+        session.liveInterimDebounceTask = nil
+        session.livePendingInterimText = nil
+        session.liveLastVolatileTail = ""
+
+        let segId = session.liveCurrentInterimSegId
+        session.liveNextSegmentId += 1
+        session.liveCurrentInterimSegId = session.liveNextSegmentId
+        enqueueLiveFinal(session: session, segmentId: segId, text: commitText)
+    }
+
+    private func lookupLiveCache(session: SessionState, key: String, target: String) -> LiveTranslationOutcome? {
+        guard let idx = session.liveTranslationCache.firstIndex(where: { $0.key == key && $0.target == target }) else {
+            return nil
+        }
+        let entry = session.liveTranslationCache.remove(at: idx)
+        session.liveTranslationCache.append(entry)
+        return entry.outcome
+    }
+
+    private func storeLiveCache(session: SessionState, key: String, target: String, outcome: LiveTranslationOutcome) {
+        if let idx = session.liveTranslationCache.firstIndex(where: { $0.key == key && $0.target == target }) {
+            session.liveTranslationCache.remove(at: idx)
+        }
+        session.liveTranslationCache.append((key: key, target: target, outcome: outcome))
+        if session.liveTranslationCache.count > Self.liveCacheMaxEntries {
+            session.liveTranslationCache.removeFirst(session.liveTranslationCache.count - Self.liveCacheMaxEntries)
+        }
+    }
+
     private func flushDebouncedInterim(sessionId: String) {
         guard let session = sessions[sessionId], !session.cancelled else { return }
         session.liveInterimDebounceTask = nil
@@ -1075,7 +1270,11 @@ actor RealtimeStreamManager {
     }
 
     private func kickLiveInterimTranslator(session: SessionState) {
-        guard !session.liveInterimTranslating else { return }
+        guard !session.liveInterimTranslating,
+              session.pendingFinalCount == 0,
+              !session.liveFinalBatchRunning else {
+            return
+        }
         guard let nextText = session.livePendingInterimText, !nextText.isEmpty else { return }
         session.livePendingInterimText = nil
         session.liveInterimTranslating = true
@@ -1157,11 +1356,10 @@ actor RealtimeStreamManager {
             session.liveInFlightTask = nil
         }
         if outcome.translationError == nil,
+           let targetLang,
            let translated = outcome.translatedText,
            !translated.isEmpty {
-            session.liveCachedKey = cacheKey
-            session.liveCachedTarget = targetLang
-            session.liveCachedOutcome = outcome
+            storeLiveCache(session: session, key: cacheKey, target: targetLang, outcome: outcome)
         }
         if !session.cancelled && !session.finalizedSegmentIds.contains(segmentId) {
             let nextRev = (session.segmentRevisions[segmentId] ?? 0) + 1
@@ -1240,7 +1438,12 @@ actor RealtimeStreamManager {
                 finishFinal(sessionId: sessionId, segmentId: item.segmentId, result: result)
             }
         }
-        sessions[sessionId]?.liveFinalBatchRunning = false
+        if let session = sessions[sessionId] {
+            session.liveFinalBatchRunning = false
+            if !session.cancelled && session.livePendingInterimText != nil && !session.liveInterimTranslating {
+                kickLiveInterimTranslator(session: session)
+            }
+        }
     }
 
     private func translateLiveBatch(session: SessionState, texts: [String]) async -> [LiveTranslationOutcome] {
@@ -1325,11 +1528,7 @@ actor RealtimeStreamManager {
     ) async -> LiveTranslationOutcome {
         let cacheKey = Self.liveCacheKey(text)
 
-        if cacheKey == session.liveCachedKey,
-           target == session.liveCachedTarget,
-           let hit = session.liveCachedOutcome {
-            session.liveCachedKey = ""
-            session.liveCachedOutcome = nil
+        if let hit = lookupLiveCache(session: session, key: cacheKey, target: target) {
             return LiveTranslationOutcome(
                 translatedText: hit.translatedText,
                 targetLanguage: hit.targetLanguage ?? target,
@@ -1411,10 +1610,17 @@ actor RealtimeStreamManager {
         return !session.cancelled
     }
 
+    private func currentWarmSource(sessionId: String) -> String? {
+        guard let session = sessions[sessionId], !session.cancelled else { return nil }
+        return session.liveWarmSource
+    }
+
     private func pruneExpiredSessions() {
         let now = Date()
         let expired = sessions.filter { now.timeIntervalSince($0.value.lastTouch) > Self.sessionTTLSec }.map(\.key)
         for key in expired {
+            sessions[key]?.livePauseCommitTask?.cancel()
+            sessions[key]?.livePauseCommitTask = nil
             sessions[key]?.cancelled = true
             sessions.removeValue(forKey: key)
         }
@@ -1463,6 +1669,10 @@ actor RealtimeStreamManager {
         }
         let trimmed = result.text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
+
+        if let detected = result.language, !detected.isEmpty {
+            session.liveWarmSource = detected
+        }
 
         let nextRev = (session.segmentRevisions[segmentId] ?? 0) + 1
         session.segmentRevisions[segmentId] = nextRev
@@ -1531,6 +1741,10 @@ actor RealtimeStreamManager {
 
         let trimmed = result.text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
+
+        if let detected = result.language, !detected.isEmpty {
+            session.liveWarmSource = detected
+        }
 
         let nextRev = (session.segmentRevisions[segmentId] ?? 0) + 1
         session.segmentRevisions[segmentId] = nextRev

@@ -22,6 +22,22 @@ function delay(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+function easeOutCubic(t) {
+  const c = Math.max(0, Math.min(1, Number(t)));
+  return 1 - (1 - c) ** 3;
+}
+
+function greenLevelForAge(age) {
+  if (age <= 0) return 0xff;
+  if (age === 1) return 0xaa;
+  return 0x66;
+}
+
+function greenHex(g) {
+  const clamped = Math.max(0, Math.min(255, Math.round(g)));
+  return `#00${clamped.toString(16).padStart(2, '0')}00`;
+}
+
 function bytesToBase64(bytes) {
   let binary = '';
   const chunkSize = 0x8000;
@@ -229,73 +245,21 @@ export class GlassesRenderer {
     ctx.fillStyle = '#000000';
     ctx.fillRect(0, 0, WIDTH, HEIGHT);
 
-    const statusText = state.statusLabel || '대기중';
     const isRecording = state.phase === 'recording';
-    const isProcessing = state.phase === 'processing';
-    const isError = state.phase === 'error';
     const isInterim = Boolean(state.isInterim);
-    const isRealtime = Boolean(state.isRealtime);
     const isSpeaking = state.vadState === 'speaking';
-    const isReply = Boolean(state.replyMode);
-
-    // Top bar
     const padX = 28;
-    ctx.textBaseline = 'middle';
-    ctx.textAlign = 'left';
-
-    // Status indicator shape (high-contrast monochrome green for GRAY_4)
-    if (isRealtime && isRecording && !isSpeaking && !isProcessing) {
-      ctx.strokeStyle = '#00bb00';
-      ctx.lineWidth = 2.5;
-      ctx.beginPath();
-      ctx.arc(padX + 7, 34, 6, 0, Math.PI * 2);
-      ctx.stroke();
-    } else if (isSpeaking || (isRecording && !isRealtime)) {
-      ctx.fillStyle = '#00ff00';
-      ctx.beginPath();
-      ctx.arc(padX + 7, 34, 7, 0, Math.PI * 2);
-      ctx.fill();
-    } else if (isProcessing) {
-      ctx.fillStyle = '#00cc00';
-      ctx.fillRect(padX + 1, 28, 12, 12);
-    } else {
-      ctx.fillStyle = '#008800';
-      ctx.beginPath();
-      ctx.arc(padX + 7, 34, 5, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    let leftLabel = statusText;
-    if (isRealtime && isRecording) {
-      leftLabel = isSpeaking ? '실시간 · 발화' : '실시간 · 대기';
-    }
-    ctx.fillStyle = isError ? '#00ff00' : '#00dd00';
-    ctx.font = '700 21px -apple-system, BlinkMacSystemFont, sans-serif';
-    ctx.fillText(leftLabel, padX + 24, 35);
-
-    ctx.textAlign = 'right';
-    ctx.fillStyle = isInterim ? '#00cc00' : '#00aa00';
-    ctx.font = '600 17px -apple-system, BlinkMacSystemFont, sans-serif';
-    const rightMeta = [];
-    if (state.langPair) rightMeta.push(state.langPair);
-    if (isInterim) {
-      rightMeta.push('임시');
-    } else if (state.elapsedMs > 0) {
-      rightMeta.push(state.elapsedMs >= 1000 ? `${(state.elapsedMs / 1000).toFixed(1)}s` : `${state.elapsedMs}ms`);
-    }
-    if (isReply) rightMeta.push('답변');
-    ctx.fillText(rightMeta.join(' · '), WIDTH - padX, 35);
-
-    // Subtle divider
-    ctx.strokeStyle = '#004400';
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.moveTo(padX, 62);
-    ctx.lineTo(WIDTH - padX, 62);
-    ctx.stroke();
-
-    // Main caption region (keeps last final caption visible while waiting in silence)
     const maxTextWidth = WIDTH - padX * 2;
+
+    // Minimal live mic indicator dot (only while recording)
+    if (isRecording) {
+      ctx.fillStyle = isSpeaking ? '#00ff00' : '#005500';
+      ctx.beginPath();
+      ctx.arc(582, 18, 4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.textBaseline = 'middle';
     ctx.textAlign = 'left';
 
     const rawSource = (state.source || '').trim();
@@ -306,164 +270,140 @@ export class GlassesRenderer {
     const mainColor = isInterim ? '#00cc00' : '#00ff00';
     const isRolling = state.captionFlow === 'rolling';
     const rollingLines = isRolling && Array.isArray(state.rollingLines) ? state.rollingLines : [];
-    const rollingWaiting = Math.max(0, Number(state.rollingWaiting) || 0);
-    const rollingSpeed = Number(state.readingSpeed) || 1.0;
     const liveInterimSource = (state.liveInterimSource || '').trim();
     const liveInterimTranslated = (state.liveInterimTranslated || '').trim();
 
-    if (isRolling && (rollingLines.length > 0 || liveInterimTranslated || (isRealtime && isRecording))) {
-      const showLiveSlot = Boolean(liveInterimTranslated) || (isRealtime && isRecording);
-      const confirmedCapacity = showBoth
-        ? (showLiveSlot ? 2 : 3)
-        : (showLiveSlot ? 3 : 4);
-
-      // Zone 1: Latest trailing source strip
+    if (isRolling) {
+      // Optional trailing source strip (no divider)
       if (showBoth && (liveInterimSource || rawSource)) {
         const topSrc = liveInterimSource || rawSource;
-        ctx.font = '400 19px -apple-system, BlinkMacSystemFont, sans-serif';
-        ctx.fillStyle = '#007700';
-        const wrappedSrc = wrapAllLines(ctx, topSrc, maxTextWidth);
+        ctx.font = '400 18px -apple-system, BlinkMacSystemFont, sans-serif';
+        ctx.fillStyle = '#006600';
+        const srcWidth = isRecording ? (maxTextWidth - 20) : maxTextWidth;
+        const wrappedSrc = wrapAllLines(ctx, topSrc, srcWidth);
         const latestSrcLine = wrappedSrc.length > 0 ? wrappedSrc[wrappedSrc.length - 1] : '';
         if (latestSrcLine) {
-          ctx.fillText(latestSrcLine, padX, 84, maxTextWidth);
+          ctx.fillText(latestSrcLine, padX, 26, srcWidth);
         }
-        ctx.strokeStyle = '#003300';
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.moveTo(padX, 104);
-        ctx.lineTo(WIDTH - padX, 104);
-        ctx.stroke();
       }
 
-      // Zone 2: Confirmed rolling deck (Bold, high luminance, fixed coordinates)
-      const confirmedFont = showBoth
-        ? '700 31px -apple-system, BlinkMacSystemFont, sans-serif'
-        : '700 34px -apple-system, BlinkMacSystemFont, sans-serif';
-      const lineHeight = showBoth ? 48 : 50;
-      const startY = showBoth ? 138 : 98;
-      const shownConfirmed = rollingLines.slice(0, confirmedCapacity);
+      // Confirmed 3-line deck with clipped slide-up & 3-tier age brightness
+      if (rollingLines.length > 0) {
+        const confirmedFont = showBoth
+          ? '700 31px -apple-system, BlinkMacSystemFont, sans-serif'
+          : '700 34px -apple-system, BlinkMacSystemFont, sans-serif';
+        const lineHeight = showBoth ? 56 : 64;
+        const startY = showBoth ? 86 : 66;
+        const zone2Top = showBoth ? 54 : 24;
+        const zone2Bottom = 244;
+        const shownConfirmed = rollingLines.slice(0, 3).map((item, idx) => (
+          typeof item === 'string' ? { id: idx, text: item, sentenceId: 0 } : item
+        ));
+        const shownCount = shownConfirmed.length;
+        const scrollProgress = state.scrollProgress == null ? 1 : Number(state.scrollProgress);
+        const sp = easeOutCubic(scrollProgress);
+        const isScrolling = scrollProgress < 1;
+        const shiftCount = Math.max(1, Number(state.scrollShiftCount) || 1);
+        const slideOffset = isScrolling ? (1 - sp) * shiftCount * lineHeight : 0;
+        const enterProgress = state.enterProgress == null ? 1 : Number(state.enterProgress);
+        const ep = easeOutCubic(enterProgress);
+        const enteringSet = new Set(Array.isArray(state.enteringLineIds) ? state.enteringLineIds : []);
+        const prevAges = state.previousLineAges && typeof state.previousLineAges === 'object' ? state.previousLineAges : {};
+        const exitingLines = Array.isArray(state.exitingLines) ? state.exitingLines : [];
 
-      ctx.font = confirmedFont;
-      for (let i = 0; i < shownConfirmed.length; i += 1) {
-        ctx.fillStyle = i === 0 ? '#00ff00' : '#00cc00';
-        ctx.fillText(shownConfirmed[i], padX, startY + i * lineHeight, maxTextWidth);
-      }
-
-      // Zone 3: Pinned unconfirmed live slot (dashed divider, Regular weight, dimmed luminance)
-      if (showLiveSlot) {
         ctx.save();
-        ctx.setLineDash([6, 6]);
-        ctx.strokeStyle = '#005500';
-        ctx.lineWidth = 1;
         ctx.beginPath();
-        ctx.moveTo(padX, 234);
-        ctx.lineTo(WIDTH - padX, 234);
-        ctx.stroke();
-        ctx.setLineDash([]);
-        ctx.restore();
+        ctx.rect(0, zone2Top, WIDTH, Math.max(0, zone2Bottom - zone2Top));
+        ctx.clip();
 
-        if (liveInterimTranslated) {
-          const liveBody = liveInterimTranslated.endsWith('…')
-            ? liveInterimTranslated
-            : `${liveInterimTranslated}…`;
-          ctx.font = '400 25px -apple-system, BlinkMacSystemFont, sans-serif';
-          ctx.fillStyle = rollingLines.length > 0 ? '#008800' : '#00aa00';
-          const liveWrapped = wrapAllLines(ctx, `▸ ${liveBody}`, maxTextWidth);
-          const liveTailLine = liveWrapped.length > 0 ? liveWrapped[liveWrapped.length - 1] : '';
-          if (liveTailLine) {
-            ctx.fillText(liveTailLine, padX, 266, maxTextWidth);
+        ctx.font = confirmedFont;
+        if (isScrolling && exitingLines.length > 0) {
+          const exitCount = exitingLines.length;
+          ctx.globalAlpha = Math.max(0, 1 - sp);
+          for (let eIdx = 0; eIdx < exitCount; eIdx += 1) {
+            const exiting = exitingLines[eIdx];
+            const exitText = typeof exiting === 'string' ? exiting : exiting.text;
+            const prevAge = (typeof exiting === 'object' && exiting.id in prevAges) ? prevAges[exiting.id] : 2;
+            ctx.fillStyle = greenHex(greenLevelForAge(prevAge));
+            ctx.fillText(exitText, padX, startY - (exitCount - eIdx) * lineHeight + slideOffset, maxTextWidth);
           }
-        } else {
-          ctx.font = '400 20px -apple-system, BlinkMacSystemFont, sans-serif';
-          ctx.fillStyle = '#005500';
-          ctx.fillText('▸ 듣는 중…', padX, 266, maxTextWidth);
+        }
+
+        for (let i = 0; i < shownCount; i += 1) {
+          const item = shownConfirmed[i];
+          const targetAge = (shownCount - 1) - i;
+          const targetG = greenLevelForAge(targetAge);
+          let g = targetG;
+          if (item.id in prevAges) {
+            const prevG = greenLevelForAge(prevAges[item.id]);
+            const t = isScrolling ? sp : (enterProgress < 1 ? ep : 1);
+            g = prevG + (targetG - prevG) * t;
+          }
+
+          let y = startY + i * lineHeight + slideOffset;
+          let opacity = 1;
+          if (enteringSet.has(item.id)) {
+            if (isScrolling) {
+              opacity = 0.25 + 0.75 * sp;
+            } else if (enterProgress < 1) {
+              y += (1 - ep) * 16;
+              opacity = 0.15 + 0.85 * ep;
+            }
+          }
+          ctx.globalAlpha = opacity;
+          if (targetAge === 0) {
+            ctx.fillStyle = '#00ff00';
+            ctx.fillRect(padX - 11, y - 14, 3.5, 28);
+          }
+          ctx.fillStyle = greenHex(g);
+          ctx.fillText(item.text, padX, y, maxTextWidth);
+        }
+        ctx.restore();
+      }
+
+      // Live interim line (only when non-empty; no prefix, no divider, no placeholder)
+      if (liveInterimTranslated) {
+        const liveBody = liveInterimTranslated.endsWith('…')
+          ? liveInterimTranslated
+          : `${liveInterimTranslated}…`;
+        ctx.font = '400 24px -apple-system, BlinkMacSystemFont, sans-serif';
+        ctx.fillStyle = rollingLines.length > 0 ? '#008800' : '#00aa00';
+        const liveWrapped = wrapAllLines(ctx, liveBody, maxTextWidth);
+        const liveTailLine = liveWrapped.length > 0 ? liveWrapped[liveWrapped.length - 1] : '';
+        if (liveTailLine) {
+          ctx.fillText(liveTailLine, padX, 294, maxTextWidth);
         }
       }
-
-      // Subtle progress rail right above the footer divider
-      const progress = Math.max(0, Math.min(1, Number(state.rollingProgress) || 0));
-      if (progress > 0) {
-        ctx.fillStyle = '#003300';
-        ctx.fillRect(padX, HEIGHT - 50, maxTextWidth, 3);
-        ctx.fillStyle = '#00cc00';
-        ctx.fillRect(padX, HEIGHT - 50, Math.round(maxTextWidth * progress), 3);
-      }
-    } else if (!source && !translated) {
-      ctx.fillStyle = '#00bb00';
-      ctx.font = '600 25px -apple-system, BlinkMacSystemFont, sans-serif';
-      const emptyMsg = isRecording
-        ? (isRealtime ? (isSpeaking ? '말씀을 인식하는 중…' : '조용히 듣고 있습니다…') : '듣고 있습니다…')
-        : isProcessing
-          ? '음성 인식 · 번역 중…'
-          : (state.hint || '버튼 1회로 듣기 시작');
-      ctx.fillText(emptyMsg, padX, 172, maxTextWidth);
     } else if (showBoth && source && translated) {
       ctx.font = '500 22px -apple-system, BlinkMacSystemFont, sans-serif';
-      ctx.fillStyle = isInterim ? '#008800' : '#009900';
+      ctx.fillStyle = '#006600';
       const srcLines = wrapTextLines(ctx, source, maxTextWidth, 2);
-      let y = 104;
+      let y = 66;
       for (const line of srcLines) {
         ctx.fillText(line, padX, y);
         y += 30;
       }
+      y += 28;
 
-      // Soft inner divider
-      ctx.strokeStyle = '#003800';
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(padX, y - 6);
-      ctx.lineTo(WIDTH - padX, y - 6);
-      ctx.stroke();
-      y += 22;
-
-      ctx.font = '700 31px -apple-system, BlinkMacSystemFont, sans-serif';
+      ctx.font = '700 34px -apple-system, BlinkMacSystemFont, sans-serif';
       ctx.fillStyle = mainColor;
       const trLines = wrapTextLines(ctx, translated, maxTextWidth, 4);
       for (const line of trLines) {
         ctx.fillText(line, padX, y);
-        y += 40;
+        y += 46;
       }
-    } else {
+    } else if (source || translated) {
       const mainText = translated || source;
-      ctx.font = '700 34px -apple-system, BlinkMacSystemFont, sans-serif';
+      ctx.font = '700 36px -apple-system, BlinkMacSystemFont, sans-serif';
       ctx.fillStyle = mainColor;
       const lines = wrapTextLines(ctx, mainText, maxTextWidth, 5);
-      const lineHeight = 44;
+      const lineHeight = 50;
       const totalH = lines.length * lineHeight;
-      let y = Math.max(108, Math.round(182 - totalH / 2 + lineHeight / 2));
+      let y = Math.max(44, Math.round(175 - totalH / 2 + lineHeight / 2));
       for (const line of lines) {
         ctx.fillText(line, padX, y);
         y += lineHeight;
       }
-    }
-
-    // Footer hint
-    ctx.strokeStyle = '#003800';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(padX, HEIGHT - 46);
-    ctx.lineTo(WIDTH - padX, HEIGHT - 46);
-    ctx.stroke();
-
-    ctx.fillStyle = '#008800';
-    ctx.font = '500 16px -apple-system, BlinkMacSystemFont, sans-serif';
-    ctx.textAlign = 'left';
-    let footerLeft;
-    if (isRecording && isRealtime) {
-      footerLeft = '1회: 마무리 종료 · 2회: 표시 · 길게: 취소';
-    } else if (isRecording) {
-      footerLeft = '1회: 전송 · 길게: 취소';
-    } else {
-      footerLeft = '1회: 듣기 · 2회: 표시 · 길게: 내 답변';
-    }
-    ctx.fillText(footerLeft, padX, HEIGHT - 23);
-
-    ctx.textAlign = 'right';
-    if (isRolling) {
-      const extra = rollingWaiting > 0 ? ` (+${rollingWaiting})` : '';
-      ctx.fillText(`롤링 ${rollingSpeed.toFixed(1)}x${extra}`, WIDTH - padX, HEIGHT - 23);
-    } else {
-      ctx.fillText(showBoth ? '원문+번역' : '번역만', WIDTH - padX, HEIGHT - 23);
     }
 
     // Mirror to phone UI preview canvas

@@ -52,6 +52,7 @@ final class SpikeViewModel: ObservableObject {
     let asrEngine = ASREngine()
     let translationService = AppleTranslationService()
     private var streamManager: RealtimeStreamManager?
+    private(set) var hudSimulator: GlassesHUDSimulator!
     private var server: LocalHTTPServer?
     private var statsTimer: Timer?
 
@@ -219,6 +220,9 @@ final class SpikeViewModel: ObservableObject {
                     summary: "\(result.audioSec)s \(result.rtfx)x \"\(preview.prefix(40))\""
                 ), at: 0)
                 if self.logs.count > 50 { self.logs.removeLast(self.logs.count - 50) }
+                if !self.hudSimulator.isLocalMicActive && !self.hudSimulator.isDemoPlaying {
+                    self.hudSimulator.mirrorExternalFinal(result: result)
+                }
                 self.refreshStats()
                 self.pushLiveActivity(force: true)
             },
@@ -233,6 +237,15 @@ final class SpikeViewModel: ObservableObject {
                     : (src.isEmpty ? "AUTO" : src)
                 if elapsedMs > 0 {
                     self.lastLatencyMs = elapsedMs
+                }
+                if !self.hudSimulator.isLocalMicActive && !self.hudSimulator.isDemoPlaying {
+                    self.hudSimulator.mirrorExternalInterim(
+                        source: source,
+                        translated: translated,
+                        sourceLang: sourceLang,
+                        targetLang: targetLang,
+                        elapsedMs: elapsedMs
+                    )
                 }
                 self.pushLiveActivity(force: false, minInterval: 0.45)
             },
@@ -249,10 +262,14 @@ final class SpikeViewModel: ObservableObject {
                     self.currentPhase = isReady ? "done" : "unloaded"
                     self.currentStatusLabel = isReady ? "대기중" : "로딩전"
                 }
+                if !self.hudSimulator.isLocalMicActive && !self.hudSimulator.isDemoPlaying {
+                    self.hudSimulator.mirrorExternalStreamActive(active)
+                }
                 self.pushLiveActivity(force: true)
             }
         )
         self.streamManager = stream
+        self.hudSimulator = GlassesHUDSimulator(streamManager: stream)
 
         self.server = LocalHTTPServer(
             port: LocalHTTPServer.defaultPort,
@@ -266,6 +283,25 @@ final class SpikeViewModel: ObservableObject {
                 self?.pushLiveActivity(force: true)
             }
         )
+
+        self.hudSimulator.ensureEngineReady = { [weak self] backend in
+            guard let self else { return }
+            try await self.ensureBackendReady(backend)
+        }
+        self.hudSimulator.onSyncLanguage = { [weak self] source, target in
+            guard let self else { return }
+            let canonicalSource = self.canonicalLanguageName(source, isTarget: false)
+            let canonicalTarget = self.canonicalLanguageName(target, isTarget: true)
+            self.selectedLanguage = canonicalSource
+            self.targetLanguage = canonicalTarget
+            self.activeLanguageLabel = canonicalSource
+            let src = self.shortLangCode(canonicalSource)
+            let dst = self.shortLangCode(canonicalTarget)
+            self.liveLangPair = (!dst.isEmpty && dst != src)
+                ? "\(src.isEmpty ? "AUTO" : src)→\(dst)"
+                : (src.isEmpty ? "AUTO" : src)
+            self.pushLiveActivity(force: true)
+        }
 
         startServer()
         startStatsTimer()
@@ -558,6 +594,63 @@ final class SpikeViewModel: ObservableObject {
             await self.asrEngine.selectBackend(backend)
         }
         pushLiveActivity(force: true)
+    }
+
+    func ensureBackendReady(_ target: ASRBackend) async throws {
+        selectedBackend = target
+        await asrEngine.selectBackend(target)
+        if case .ready = await asrEngine.state(for: target) {
+            backendStates[target] = .ready
+            modelState = .ready
+            modelProgress = 1.0
+            modelStatusText = "준비 완료 (\(target.displayName))"
+            return
+        }
+        backendStates[target] = .loading(progress: 0, status: "다운로드/로딩 시작...")
+        modelState = .loading(progress: 0, status: "다운로드/로딩 시작...")
+        modelProgress = 0
+        modelStatusText = "다운로드/로딩 시작..."
+        currentPhase = "loading"
+        currentStatusLabel = "로딩중"
+        pushLiveActivity(force: true)
+
+        do {
+            try await asrEngine.loadModel(backend: target) { [weak self] pct, msg in
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    self.backendStates[target] = .loading(progress: pct, status: msg)
+                    guard self.selectedBackend == target else { return }
+                    self.modelProgress = pct
+                    self.modelStatusText = msg
+                    self.modelState = .loading(progress: pct, status: msg)
+                    self.currentPhase = "loading"
+                    self.currentStatusLabel = String(format: "로딩중 %.0f%%", pct * 100)
+                    self.pushLiveActivity(force: false)
+                }
+            }
+            backendStates[.qwen] = await asrEngine.state(for: .qwen)
+            backendStates[.sensevoice] = await asrEngine.state(for: .sensevoice)
+            backendStates[.apple] = await asrEngine.state(for: .apple)
+            if selectedBackend == target {
+                modelState = .ready
+                modelProgress = 1.0
+                modelStatusText = "준비 완료 (\(target.displayName))"
+                currentPhase = "ready"
+                currentStatusLabel = "대기중"
+            }
+            refreshStats()
+            pushLiveActivity(force: true)
+        } catch {
+            backendStates[target] = .failed(error.localizedDescription)
+            if selectedBackend == target {
+                modelState = .failed(error.localizedDescription)
+                modelStatusText = "실패: \(error.localizedDescription)"
+                currentPhase = "error"
+                currentStatusLabel = "오류"
+            }
+            pushLiveActivity(force: true)
+            throw error
+        }
     }
 
     func loadModel() {
@@ -945,7 +1038,7 @@ struct ContentView: View {
         #if targetEnvironment(simulator)
         let args = ProcessInfo.processInfo.arguments
         if let idx = args.firstIndex(of: "-ui-tab"), idx + 1 < args.count,
-           let parsed = Int(args[idx + 1]), (0...2).contains(parsed) {
+           let parsed = Int(args[idx + 1]), (0...3).contains(parsed) {
             return parsed
         }
         #endif
@@ -1053,17 +1146,23 @@ struct ContentView: View {
             }
             .tag(0)
 
+            GlassesHUDSimulatorView(simulator: vm.hudSimulator)
+                .tabItem {
+                    Label("안경 HUD", systemImage: "eyeglasses")
+                }
+                .tag(1)
+
             TranslationHistoryView(store: vm.historyStore)
                 .tabItem {
                     Label("번역 기록", systemImage: "text.bubble.fill")
                 }
-                .tag(1)
+                .tag(2)
 
             TravelMapView(store: vm.travelLog, keepAlive: vm.keepAlive)
                 .tabItem {
                     Label("여행 지도", systemImage: "map.fill")
                 }
-                .tag(2)
+                .tag(3)
         }
         .onOpenURL { _ in
             selectedTab = 0

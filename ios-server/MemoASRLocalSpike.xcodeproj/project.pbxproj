@@ -27,6 +27,8 @@
 		C00000000000000000000022 /* TravelMapView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000022 /* TravelMapView.swift */; };
 		C00000000000000000000023 /* TranslationHistoryStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000023 /* TranslationHistoryStore.swift */; };
 		C00000000000000000000024 /* TranslationHistoryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000024 /* TranslationHistoryView.swift */; };
+		C00000000000000000000025 /* GlassesHUDSimulator.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000025 /* GlassesHUDSimulator.swift */; };
+		C00000000000000000000026 /* GlassesHUDSimulatorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000026 /* GlassesHUDSimulatorView.swift */; };
 		D00000000000000000000001 /* LiveActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000012 /* LiveActivityAttributes.swift */; };
 		D00000000000000000000002 /* MemoASRLocalSpikeWidgetBundle.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000014 /* MemoASRLocalSpikeWidgetBundle.swift */; };
 		D00000000000000000000003 /* MemoASRLiveActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000015 /* MemoASRLiveActivity.swift */; };
@@ -84,6 +86,8 @@
 		B00000000000000000000022 /* TravelMapView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TravelMapView.swift; sourceTree = "<group>"; };
 		B00000000000000000000023 /* TranslationHistoryStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TranslationHistoryStore.swift; sourceTree = "<group>"; };
 		B00000000000000000000024 /* TranslationHistoryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TranslationHistoryView.swift; sourceTree = "<group>"; };
+		B00000000000000000000025 /* GlassesHUDSimulator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlassesHUDSimulator.swift; sourceTree = "<group>"; };
+		B00000000000000000000026 /* GlassesHUDSimulatorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlassesHUDSimulatorView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -136,9 +140,20 @@
 				B00000000000000000000022 /* TravelMapView.swift */,
 				B00000000000000000000023 /* TranslationHistoryStore.swift */,
 				B00000000000000000000024 /* TranslationHistoryView.swift */,
+				B00000000000000000000025 /* GlassesHUDSimulator.swift */,
+				B00000000000000000000026 /* GlassesHUDSimulatorView.swift */,
 				B00000000000000000000008 /* Info.plist */,
 			);
 			path = MemoASRLocalSpike;
+			sourceTree = "<group>";
+		};
+		A00000000000000000000004 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				A00000000000000000000005 /* MemoASRLocalSpike.app */,
+				A00000000000000000000035 /* MemoASRLocalSpikeWidget.appex */,
+			);
+			name = Products;
 			sourceTree = "<group>";
 		};
 		A00000000000000000000033 /* MemoASRLocalSpikeWidget */ = {
@@ -149,15 +164,6 @@
 				B00000000000000000000016 /* Info.plist */,
 			);
 			path = MemoASRLocalSpikeWidget;
-			sourceTree = "<group>";
-		};
-		A00000000000000000000004 /* Products */ = {
-			isa = PBXGroup;
-			children = (
-				A00000000000000000000005 /* MemoASRLocalSpike.app */,
-				A00000000000000000000035 /* MemoASRLocalSpikeWidget.appex */,
-			);
-			name = Products;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -279,6 +285,8 @@
 				C00000000000000000000022 /* TravelMapView.swift in Sources */,
 				C00000000000000000000023 /* TranslationHistoryStore.swift in Sources */,
 				C00000000000000000000024 /* TranslationHistoryView.swift in Sources */,
+				C00000000000000000000025 /* GlassesHUDSimulator.swift in Sources */,
+				C00000000000000000000026 /* GlassesHUDSimulatorView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
