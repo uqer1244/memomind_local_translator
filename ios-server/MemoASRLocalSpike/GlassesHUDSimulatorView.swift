@@ -38,12 +38,6 @@ struct GlassesHUDCanvasView: View {
             let isInterim = snapshot.isInterim
             let isSpeaking = snapshot.vadState == "speaking"
 
-            // Minimal live mic indicator dot (only while recording)
-            if isRecording {
-                let dot = Path(ellipseIn: CGRect(x: 578, y: 14, width: 8, height: 8))
-                context.fill(dot, with: .color(isSpeaking ? Self.green(0xFF) : Self.green(0x55)))
-            }
-
             let rawSource = snapshot.source.trimmingCharacters(in: .whitespacesAndNewlines)
             let rawTranslated = snapshot.translated.trimmingCharacters(in: .whitespacesAndNewlines)
             let sourceText = isInterim && !rawSource.isEmpty && !rawSource.hasSuffix("…") ? "\(rawSource) …" : rawSource
@@ -54,14 +48,103 @@ struct GlassesHUDCanvasView: View {
             let rollingLines = isRolling ? snapshot.rollingLines : []
             let liveInterimSrc = snapshot.liveInterimSource.trimmingCharacters(in: .whitespacesAndNewlines)
             let liveInterimDst = snapshot.liveInterimTranslated.trimmingCharacters(in: .whitespacesAndNewlines)
+            let replyAssist = snapshot.replyAssist
 
-            if isRolling {
+            if replyAssist.hasVisibleOverlay {
+                // Top context cue (single dim line)
+                if !replyAssist.contextPromptKo.isEmpty {
+                    let cueFont = UIFont.systemFont(ofSize: 16, weight: .regular)
+                    let cue = GlassesHUDTextWrapper.ellipsize(
+                        replyAssist.contextPromptKo,
+                        font: cueFont,
+                        maxWidth: maxTextWidth
+                    )
+                    context.draw(
+                        Text(cue)
+                            .font(.system(size: 16, weight: .regular))
+                            .foregroundColor(Self.green(0x66)),
+                        at: CGPoint(x: padX, y: 24),
+                        anchor: .leading
+                    )
+                }
+
+                let shownReplies = Array(replyAssist.suggestions.prefix(3))
+                let isThree = shownReplies.count >= 3
+                let pronSize: CGFloat = isThree ? 24 : 28
+                let meanSize: CGFloat = isThree ? 16 : 18
+                let rowHeight: CGFloat = isThree ? 82 : 114
+                let startY: CGFloat = isThree ? 72 : 96
+                let pronFont = UIFont.systemFont(ofSize: pronSize, weight: .bold)
+                let meanFont = UIFont.systemFont(ofSize: meanSize, weight: .medium)
+                let textLeft = padX + 34
+                let cardTextMaxW = maxTextWidth - 34
+
+                for (idx, item) in shownReplies.enumerated() {
+                    let baseY = startY + CGFloat(idx) * rowHeight
+                    let isSelected = (replyAssist.selectedIndex == item.index)
+                    let hasSelection = (replyAssist.selectedIndex != nil)
+
+                    let pronG: Double
+                    let meanG: Double
+                    let markerText: String
+                    if hasSelection {
+                        if isSelected {
+                            pronG = Double(0xFF)
+                            meanG = Double(0xBB)
+                            markerText = "✓"
+                            let bar = Path(roundedRect: CGRect(x: padX - 11, y: baseY - 16, width: 4, height: 52), cornerRadius: 2)
+                            context.fill(bar, with: .color(Self.green(0xFF)))
+                        } else {
+                            pronG = Double(0x44)
+                            meanG = Double(0x33)
+                            markerText = "\(item.index)"
+                        }
+                    } else {
+                        pronG = Double(0xFF)
+                        meanG = Double(0xAA)
+                        markerText = "\(item.index)"
+                    }
+
+                    context.draw(
+                        Text(markerText)
+                            .font(.system(size: pronSize - 2, weight: .bold))
+                            .foregroundColor(Self.green(pronG)),
+                        at: CGPoint(x: padX, y: baseY),
+                        anchor: .leading
+                    )
+
+                    let pronLine = GlassesHUDTextWrapper.ellipsize(
+                        item.pronunciationKo,
+                        font: pronFont,
+                        maxWidth: cardTextMaxW
+                    )
+                    context.draw(
+                        Text(pronLine)
+                            .font(.system(size: pronSize, weight: .bold))
+                            .foregroundColor(Self.green(pronG)),
+                        at: CGPoint(x: textLeft, y: baseY),
+                        anchor: .leading
+                    )
+
+                    let meanLine = GlassesHUDTextWrapper.ellipsize(
+                        item.meaningKo,
+                        font: meanFont,
+                        maxWidth: cardTextMaxW
+                    )
+                    context.draw(
+                        Text(meanLine)
+                            .font(.system(size: meanSize, weight: .medium))
+                            .foregroundColor(Self.green(meanG)),
+                        at: CGPoint(x: textLeft, y: baseY + (isThree ? 26 : 32)),
+                        anchor: .leading
+                    )
+                }
+            } else if isRolling {
                 // Optional trailing source strip (no divider)
                 if showBoth && (!liveInterimSrc.isEmpty || !rawSource.isEmpty) {
                     let topSrc = liveInterimSrc.isEmpty ? rawSource : liveInterimSrc
                     let srcFont = UIFont.systemFont(ofSize: 18, weight: .regular)
-                    let srcWidth = isRecording ? (maxTextWidth - 20) : maxTextWidth
-                    let wrappedSrc = GlassesHUDTextWrapper.wrapAllLines(text: topSrc, font: srcFont, maxWidth: srcWidth)
+                    let wrappedSrc = GlassesHUDTextWrapper.wrapAllLines(text: topSrc, font: srcFont, maxWidth: maxTextWidth)
                     if let latestSrcLine = wrappedSrc.last {
                         context.draw(
                             Text(latestSrcLine)
@@ -74,7 +157,7 @@ struct GlassesHUDCanvasView: View {
                 }
 
                 // Confirmed 3-line deck with clipped slide-up & 3-tier age brightness
-                if !rollingLines.isEmpty {
+                if !rollingLines.isEmpty || (snapshot.scrollProgress < 1.0 && !snapshot.exitingLines.isEmpty) {
                     let fontSize: CGFloat = showBoth ? 31 : 34
                     let lineHeight: CGFloat = showBoth ? 56 : 64
                     let startY: CGFloat = showBoth ? 86 : 66
@@ -207,6 +290,35 @@ struct GlassesHUDCanvasView: View {
                         anchor: .leading
                     )
                     y += lineHeight
+                }
+            }
+
+            // Subtle loading indicator while waiting for first streamed reply line
+            if replyAssist.isLoading && !replyAssist.hasVisibleOverlay {
+                context.draw(
+                    Text("추천 답변 생성 중…")
+                        .font(.system(size: 18, weight: .medium))
+                        .foregroundColor(Self.green(0x77)),
+                    at: CGPoint(x: padX, y: 294),
+                    anchor: .leading
+                )
+            }
+
+            // Bottom mic level bar (only while recording)
+            if isRecording {
+                let level = max(0.0, min(1.0, snapshot.rms * 9.0))
+                let barY: CGFloat = 338
+                let barH: CGFloat = 4
+                context.fill(
+                    Path(CGRect(x: padX, y: barY, width: maxTextWidth, height: barH)),
+                    with: .color(Self.green(0x33))
+                )
+                let fillW = (maxTextWidth * level).rounded()
+                if fillW > 0 {
+                    context.fill(
+                        Path(CGRect(x: padX, y: barY, width: fillW, height: barH)),
+                        with: .color(isSpeaking ? Self.green(0xFF) : Self.green(0x77))
+                    )
                 }
             }
         }
@@ -382,6 +494,66 @@ struct GlassesHUDSimulatorView: View {
             .buttonStyle(.bordered)
             .tint(simulator.replyMode ? .orange : .accentColor)
 
+            // Conversation reply-suggestion controls
+            HStack(spacing: 8) {
+                Button {
+                    simulator.requestReplySuggestions(manual: true)
+                } label: {
+                    Label(
+                        simulator.replyAssistState.isLoading ? "추천 생성 중…" : "추천 답변 생성",
+                        systemImage: "sparkles"
+                    )
+                    .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+                .tint(.green)
+                .disabled(simulator.replyAssistState.isLoading)
+
+                if simulator.replyAssistState.hasVisibleOverlay {
+                    Button("닫기") {
+                        simulator.dismissReplySuggestions()
+                    }
+                    .buttonStyle(.bordered)
+                }
+            }
+
+            if simulator.replyAssistState.hasVisibleOverlay {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("추천 후보 (눌러서 선택 테스트 · 발음대로 말하면 자동 선택)")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                    ForEach(simulator.replyAssistState.suggestions) { item in
+                        let isSelected = simulator.replyAssistState.selectedIndex == item.index
+                        Button {
+                            simulator.selectSuggestedReply(index: item.index)
+                        } label: {
+                            HStack(spacing: 8) {
+                                Text(isSelected ? "✓" : "#\(item.index)")
+                                    .font(.caption.weight(.bold).monospacedDigit())
+                                    .foregroundStyle(isSelected ? .green : .secondary)
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(item.pronunciationKo)
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(.primary)
+                                    Text("\(item.foreignText) · \(item.meaningKo)")
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                }
+                                Spacer(minLength: 0)
+                            }
+                            .padding(.vertical, 4)
+                            .padding(.horizontal, 8)
+                            .background(
+                                (isSelected ? Color.green : Color(.tertiarySystemFill)).opacity(isSelected ? 0.16 : 0.6),
+                                in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            )
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.vertical, 2)
+            }
+
             // Temple gesture buttons
             VStack(alignment: .leading, spacing: 6) {
                 Text("안경 버튼 시뮬레이션")
@@ -501,6 +673,14 @@ struct GlassesHUDSimulatorView: View {
                 }
             }
 
+            Picker("자막 유지", selection: $simulator.captionHoldSec) {
+                Text("계속 표시").tag(0)
+                Text("5초 후 숨김").tag(5)
+                Text("8초 후 숨김").tag(8)
+                Text("15초 후 숨김").tag(15)
+                Text("30초 후 숨김").tag(30)
+            }
+
             Picker("안경 표시", selection: $simulator.displayMode) {
                 ForEach(HUDDisplayMode.allCases) { mode in
                     Text(mode.label).tag(mode)
@@ -519,6 +699,17 @@ struct GlassesHUDSimulatorView: View {
             }
 
             Toggle("임시 자막 (Zone 3)", isOn: $simulator.interimEnabled)
+
+            Toggle("질문 시 추천 답변 자동 표시", isOn: $simulator.replyAssistEnabled)
+
+            if simulator.replyAssistEnabled {
+                Toggle("질문 중간자막 선행 생성", isOn: $simulator.speculativeReplyEnabled)
+            }
+
+            Picker("추천 개수", selection: $simulator.replyAssistCount) {
+                Text("2개 (빠름)").tag(2)
+                Text("3개").tag(3)
+            }
         }
     }
 

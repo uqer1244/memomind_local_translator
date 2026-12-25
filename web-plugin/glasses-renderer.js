@@ -251,14 +251,6 @@ export class GlassesRenderer {
     const padX = 28;
     const maxTextWidth = WIDTH - padX * 2;
 
-    // Minimal live mic indicator dot (only while recording)
-    if (isRecording) {
-      ctx.fillStyle = isSpeaking ? '#00ff00' : '#005500';
-      ctx.beginPath();
-      ctx.arc(582, 18, 4, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
     ctx.textBaseline = 'middle';
     ctx.textAlign = 'left';
 
@@ -279,16 +271,17 @@ export class GlassesRenderer {
         const topSrc = liveInterimSource || rawSource;
         ctx.font = '400 18px -apple-system, BlinkMacSystemFont, sans-serif';
         ctx.fillStyle = '#006600';
-        const srcWidth = isRecording ? (maxTextWidth - 20) : maxTextWidth;
-        const wrappedSrc = wrapAllLines(ctx, topSrc, srcWidth);
+        const wrappedSrc = wrapAllLines(ctx, topSrc, maxTextWidth);
         const latestSrcLine = wrappedSrc.length > 0 ? wrappedSrc[wrappedSrc.length - 1] : '';
         if (latestSrcLine) {
-          ctx.fillText(latestSrcLine, padX, 26, srcWidth);
+          ctx.fillText(latestSrcLine, padX, 26, maxTextWidth);
         }
       }
 
       // Confirmed 3-line deck with clipped slide-up & 3-tier age brightness
-      if (rollingLines.length > 0) {
+      const scrollProgress = state.scrollProgress == null ? 1 : Number(state.scrollProgress);
+      const exitingLines = Array.isArray(state.exitingLines) ? state.exitingLines : [];
+      if (rollingLines.length > 0 || (scrollProgress < 1 && exitingLines.length > 0)) {
         const confirmedFont = showBoth
           ? '700 31px -apple-system, BlinkMacSystemFont, sans-serif'
           : '700 34px -apple-system, BlinkMacSystemFont, sans-serif';
@@ -300,7 +293,6 @@ export class GlassesRenderer {
           typeof item === 'string' ? { id: idx, text: item, sentenceId: 0 } : item
         ));
         const shownCount = shownConfirmed.length;
-        const scrollProgress = state.scrollProgress == null ? 1 : Number(state.scrollProgress);
         const sp = easeOutCubic(scrollProgress);
         const isScrolling = scrollProgress < 1;
         const shiftCount = Math.max(1, Number(state.scrollShiftCount) || 1);
@@ -309,7 +301,6 @@ export class GlassesRenderer {
         const ep = easeOutCubic(enterProgress);
         const enteringSet = new Set(Array.isArray(state.enteringLineIds) ? state.enteringLineIds : []);
         const prevAges = state.previousLineAges && typeof state.previousLineAges === 'object' ? state.previousLineAges : {};
-        const exitingLines = Array.isArray(state.exitingLines) ? state.exitingLines : [];
 
         ctx.save();
         ctx.beginPath();
@@ -403,6 +394,20 @@ export class GlassesRenderer {
       for (const line of lines) {
         ctx.fillText(line, padX, y);
         y += lineHeight;
+      }
+    }
+
+    // Bottom mic level bar (only while recording)
+    if (isRecording) {
+      const level = Math.max(0, Math.min(1, (Number(state.rms) || 0) * 9));
+      const barY = 338;
+      const barH = 4;
+      ctx.fillStyle = '#003300';
+      ctx.fillRect(padX, barY, maxTextWidth, barH);
+      const fillW = Math.round(maxTextWidth * level);
+      if (fillW > 0) {
+        ctx.fillStyle = isSpeaking ? '#00ff00' : '#007700';
+        ctx.fillRect(padX, barY, fillW, barH);
       }
     }
 

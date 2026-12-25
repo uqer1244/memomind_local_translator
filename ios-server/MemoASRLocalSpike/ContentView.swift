@@ -15,6 +15,22 @@ final class SpikeViewModel: ObservableObject {
     @Published var modelState: ASRModelState = .idle
     @Published var modelProgress: Double = 0
     @Published var modelStatusText: String = "미로드"
+    @Published var selectedTranslationBackend: TranslationBackend = .apple
+    @Published var plamoModelState: TranslationModelState = .idle
+    @Published var plamoProgress: Double = 0
+    @Published var plamoStatusText: String = "미로드"
+    @Published var isPlamoCachedOnDisk: Bool = PLaMo3TranslateCoreMLRunner.isModelCachedOnDisk()
+    @Published var plamoCachedSizeMB: Int = PLaMo3TranslateCoreMLRunner.cachedSizeMB()
+    @Published var selectedLLMModel: LocalLLMModel = .gemma4E2B
+    @Published var llmStates: [LocalLLMModel: LocalLLMState] = Dictionary(
+        uniqueKeysWithValues: LocalLLMModel.allCases.map { ($0, .idle) }
+    )
+    @Published var llmProgress: Double = 0
+    @Published var llmStatusText: String = "미로드"
+    @Published var llmCachedModels: Set<LocalLLMModel> = []
+    @Published var llmTestInput: String = "안녕하세요! 지금 한 문장으로 자기소개 해주세요."
+    @Published var llmTestReply: String = ""
+    @Published var isTestingLLM: Bool = false
     @Published var availableMemoryMB: Int = NetworkUtils.availableMemoryMB()
     @Published var thermalState: String = NetworkUtils.thermalStateName()
     @Published var localIPs: [LocalAddressInfo] = NetworkUtils.localIPv4Addresses()
@@ -50,6 +66,7 @@ final class SpikeViewModel: ObservableObject {
     let liveActivity = LiveActivityManager()
     let asrEngine = ASREngine()
     let translationService = AppleTranslationService()
+    let localLLMService = LocalLLMService()
     private var streamManager: RealtimeStreamManager?
     private(set) var hudSimulator: GlassesHUDSimulator!
     private var server: LocalHTTPServer?
@@ -134,6 +151,31 @@ final class SpikeViewModel: ObservableObject {
                         return
                     }
                     self.loadModel()
+                }
+            },
+            onTranslationEngineSelect: { [weak self] backend, shouldLoad in
+                guard let self else { return }
+                self.selectTranslationBackend(backend)
+                if shouldLoad && backend == .plamo3 {
+                    if case .ready = self.plamoModelState {
+                        return
+                    }
+                    self.loadPlamo3()
+                }
+            },
+            onLLMModelAction: { [weak self] model, action in
+                guard let self else { return }
+                switch action {
+                case "load":
+                    self.selectLLMModel(model)
+                    if case .ready = self.llmStates[model] ?? .idle {
+                        return
+                    }
+                    self.loadLLMModel()
+                case "unload":
+                    self.unloadLLMModel(model)
+                default:
+                    self.selectLLMModel(model)
                 }
             },
             onLanguageSync: { [weak self] source, target in
@@ -268,12 +310,17 @@ final class SpikeViewModel: ObservableObject {
             }
         )
         self.streamManager = stream
-        self.hudSimulator = GlassesHUDSimulator(streamManager: stream)
+        self.hudSimulator = GlassesHUDSimulator(
+            streamManager: stream,
+            localLLMService: localLLMService,
+            translationService: translationService
+        )
 
         self.server = LocalHTTPServer(
             port: LocalHTTPServer.defaultPort,
             asrEngine: asrEngine,
             translationService: translationService,
+            localLLMService: localLLMService,
             streamManager: stream,
             snapshotProvider: provider,
             onStateChange: { [weak self] running, error in
@@ -305,6 +352,7 @@ final class SpikeViewModel: ObservableObject {
         startServer()
         startStatsTimer()
         refreshPackStatuses()
+        refreshLLMCachedModels()
         #if targetEnvironment(simulator)
         applySimulatorLaunchArguments()
         #endif
@@ -453,8 +501,15 @@ final class SpikeViewModel: ObservableObject {
     func runTranslationTest() {
         guard !isTestingTranslation else { return }
         let tgt = targetLanguage == "Off" ? "Korean" : targetLanguage
+        let backend = selectedTranslationBackend
+        if backend == .plamo3 {
+            guard case .ready = plamoModelState else {
+                translationTestText = "PLaMo 3 0.8B가 아직 로드되지 않았습니다. 위에서 먼저 준비하세요."
+                return
+            }
+        }
         isTestingTranslation = true
-        translationTestText = "번역 중..."
+        translationTestText = "번역 중 (\(backend.displayName))..."
         currentPhase = "processing"
         currentStatusLabel = "처리중"
         pushLiveActivity(force: true)
@@ -466,9 +521,10 @@ final class SpikeViewModel: ObservableObject {
                     text: "The train leaves at six, not seven.",
                     source: "en",
                     target: tgt,
-                    appState: NetworkUtils.appStateName()
+                    appState: NetworkUtils.appStateName(),
+                    backend: backend
                 )
-                self.translationTestText = "\(res.sourceLanguage)→\(res.targetLanguage) (\(res.elapsedMs)ms)\n\(res.translatedText)"
+                self.translationTestText = "[\(res.engine)] \(res.sourceLanguage)→\(res.targetLanguage) (\(res.elapsedMs)ms)\n\(res.translatedText)"
                 self.lastTranslation = res.translatedText
                 self.lastTranscript = res.sourceText
                 self.lastLatencyMs = res.elapsedMs
@@ -477,7 +533,7 @@ final class SpikeViewModel: ObservableObject {
                     translated: res.translatedText,
                     sourceLang: res.sourceLanguage,
                     targetLang: res.targetLanguage,
-                    engine: "apple",
+                    engine: res.engine,
                     elapsedMs: res.elapsedMs,
                     translateMs: res.elapsedMs,
                     origin: "번역 테스트"
@@ -491,6 +547,232 @@ final class SpikeViewModel: ObservableObject {
                 self.currentPhase = "error"
                 self.currentStatusLabel = "오류"
                 self.pushLiveActivity(force: true)
+            }
+        }
+    }
+
+    func selectTranslationBackend(_ backend: TranslationBackend) {
+        selectedTranslationBackend = backend
+        isPlamoCachedOnDisk = PLaMo3TranslateCoreMLRunner.isModelCachedOnDisk()
+        plamoCachedSizeMB = PLaMo3TranslateCoreMLRunner.cachedSizeMB()
+        Task { [weak self] in
+            guard let self else { return }
+            await self.translationService.selectBackend(backend)
+        }
+    }
+
+    func loadPlamo3() {
+        if case .loading = plamoModelState { return }
+        plamoModelState = .loading(progress: 0, status: "로딩 시작...")
+        plamoProgress = 0
+        plamoStatusText = "로딩 시작..."
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                try await self.translationService.loadPlamo3 { [weak self] pct, msg in
+                    Task { @MainActor [weak self] in
+                        guard let self else { return }
+                        self.plamoProgress = pct
+                        self.plamoStatusText = msg
+                        self.plamoModelState = .loading(progress: pct, status: msg)
+                    }
+                }
+                self.plamoModelState = .ready
+                self.plamoProgress = 1.0
+                self.plamoStatusText = "준비 완료 (PLaMo 3 0.8B)"
+                self.isPlamoCachedOnDisk = PLaMo3TranslateCoreMLRunner.isModelCachedOnDisk()
+                self.plamoCachedSizeMB = PLaMo3TranslateCoreMLRunner.cachedSizeMB()
+                self.refreshStats()
+            } catch {
+                self.plamoModelState = .failed(error.localizedDescription)
+                self.plamoStatusText = "실패: \(error.localizedDescription)"
+                self.isPlamoCachedOnDisk = PLaMo3TranslateCoreMLRunner.isModelCachedOnDisk()
+                self.plamoCachedSizeMB = PLaMo3TranslateCoreMLRunner.cachedSizeMB()
+            }
+        }
+    }
+
+    func unloadPlamo3() {
+        Task { [weak self] in
+            guard let self else { return }
+            await self.translationService.unloadPlamo3()
+            self.plamoModelState = .idle
+            self.plamoProgress = 0
+            self.plamoStatusText = "언로드됨"
+            self.refreshStats()
+        }
+    }
+
+    func clearPlamo3Cache() {
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                try await self.translationService.clearPlamo3Cache()
+                self.plamoModelState = .idle
+                self.plamoProgress = 0
+                self.plamoStatusText = "캐시 삭제됨"
+                self.isPlamoCachedOnDisk = false
+                self.plamoCachedSizeMB = 0
+                self.refreshStats()
+            } catch {
+                self.plamoStatusText = "캐시 삭제 실패: \(error.localizedDescription)"
+            }
+        }
+    }
+
+    func refreshLLMCachedModels() {
+        Task { [weak self] in
+            guard let self else { return }
+            let ids = await self.localLLMService.cachedModelIds()
+            self.llmCachedModels = Set(ids.compactMap { LocalLLMModel(rawValue: $0) })
+        }
+    }
+
+    func selectLLMModel(_ model: LocalLLMModel) {
+        selectedLLMModel = model
+        let st = llmStates[model] ?? .idle
+        switch st {
+        case .idle:
+            llmProgress = 0
+            llmStatusText = "미로드"
+        case .loading(let pct, let status):
+            llmProgress = pct
+            llmStatusText = status
+        case .ready:
+            llmProgress = 1.0
+            llmStatusText = "준비 완료 (\(model.displayName))"
+        case .failed(let msg):
+            llmProgress = 0
+            llmStatusText = "실패: \(msg)"
+        }
+        refreshLLMCachedModels()
+        Task { [weak self] in
+            guard let self else { return }
+            await self.localLLMService.selectModel(model)
+        }
+    }
+
+    func loadLLMModel() {
+        let target = selectedLLMModel
+        if case .loading = llmStates[target] ?? .idle { return }
+        llmStates[target] = .loading(progress: 0, status: "다운로드/로딩 시작...")
+        llmProgress = 0
+        llmStatusText = "다운로드/로딩 시작..."
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                try await self.localLLMService.loadModel(target) { [weak self] pct, msg in
+                    Task { @MainActor [weak self] in
+                        guard let self else { return }
+                        self.llmStates[target] = .loading(progress: pct, status: msg)
+                        guard self.selectedLLMModel == target else { return }
+                        self.llmProgress = pct
+                        self.llmStatusText = msg
+                    }
+                }
+                for m in LocalLLMModel.allCases {
+                    self.llmStates[m] = await self.localLLMService.state(for: m)
+                }
+                if self.selectedLLMModel == target {
+                    self.llmProgress = 1.0
+                    self.llmStatusText = "준비 완료 (\(target.displayName))"
+                }
+                self.refreshLLMCachedModels()
+                self.refreshStats()
+            } catch {
+                self.llmStates[target] = .failed(error.localizedDescription)
+                if self.selectedLLMModel == target {
+                    self.llmStatusText = "실패: \(error.localizedDescription)"
+                }
+                self.refreshLLMCachedModels()
+            }
+        }
+    }
+
+    func cancelLLMDownload() {
+        Task { [weak self] in
+            guard let self else { return }
+            await self.localLLMService.cancelDownload()
+        }
+    }
+
+    func unloadLLMModel(_ model: LocalLLMModel? = nil) {
+        let target = model ?? selectedLLMModel
+        Task { [weak self] in
+            guard let self else { return }
+            await self.localLLMService.unloadModel(target)
+            self.llmStates[target] = .idle
+            if self.selectedLLMModel == target {
+                self.llmProgress = 0
+                self.llmStatusText = "언로드됨"
+            }
+            self.refreshStats()
+        }
+    }
+
+    func deleteLLMCache() {
+        let target = selectedLLMModel
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                try await self.localLLMService.deleteCachedModel(target)
+                self.llmStates[target] = .idle
+                if self.selectedLLMModel == target {
+                    self.llmProgress = 0
+                    self.llmStatusText = "캐시 삭제됨"
+                }
+                self.refreshLLMCachedModels()
+                self.refreshStats()
+            } catch {
+                self.llmStatusText = "캐시 삭제 실패: \(error.localizedDescription)"
+            }
+        }
+    }
+
+    func runLLMChatTest() {
+        guard !isTestingLLM else { return }
+        let model = selectedLLMModel
+        guard case .ready = llmStates[model] ?? .idle else {
+            llmTestReply = "\(model.displayName)가 아직 로드되지 않았습니다. 위에서 먼저 준비하세요."
+            return
+        }
+        let prompt = llmTestInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !prompt.isEmpty else {
+            llmTestReply = "질문을 입력하세요."
+            return
+        }
+        isTestingLLM = true
+        llmTestReply = "응답 생성 중 (\(model.displayName))..."
+        Task { [weak self] in
+            guard let self else { return }
+            defer { self.isTestingLLM = false }
+            do {
+                let res = try await self.localLLMService.chat(
+                    messages: nil,
+                    prompt: prompt,
+                    system: nil,
+                    maxTokens: 256,
+                    reset: true,
+                    appState: NetworkUtils.appStateName(),
+                    modelOverride: model
+                )
+                self.llmTestReply = String(
+                    format: "[%@] %.1f tok/s · %dms (%d→%d tok)\n%@",
+                    res.model, res.tokensPerSec, res.elapsedMs, res.promptTokens, res.generatedTokens, res.reply
+                )
+                self.logs.insert(ServerLogEntry(
+                    timestamp: Date(),
+                    method: "LOCAL",
+                    path: "/llm/chat",
+                    status: 200,
+                    appState: res.appState,
+                    elapsedMs: res.elapsedMs,
+                    summary: "[\(res.model)] \(res.generatedTokens)tok \"\(res.reply.prefix(40))\""
+                ), at: 0)
+                if self.logs.count > 50 { self.logs.removeLast(self.logs.count - 50) }
+                self.refreshStats()
+            } catch {
+                self.llmTestReply = "실패: \(error.localizedDescription)"
             }
         }
     }
@@ -1009,6 +1291,7 @@ struct ContentView: View {
     @State private var showLanguagePacks: Bool = false
     @State private var didAutoExpandPacks: Bool = false
     @State private var showDiagnostics: Bool = false
+    @State private var showLLMChatTest: Bool = true
 
     var body: some View {
         TabView(selection: $selectedTab) {
@@ -1016,6 +1299,7 @@ struct ContentView: View {
                 List {
                     liveStatusDashboardSection
                     speechAndTranslationSection
+                    localLLMSection
                     GPSSectionView(keepAlive: vm.keepAlive, toggleGPS: vm.toggleGPS, openSettings: vm.openAppSettings)
                 }
                 .listStyle(.insetGrouped)
@@ -1396,6 +1680,91 @@ struct ContentView: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
 
+            Divider()
+
+            VStack(alignment: .leading, spacing: 8) {
+                Text("번역 엔진")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+
+                Picker("번역 엔진", selection: Binding(
+                    get: { vm.selectedTranslationBackend },
+                    set: { vm.selectTranslationBackend($0) }
+                )) {
+                    ForEach(TranslationBackend.allCases) { backend in
+                        Text(backend.displayName).tag(backend)
+                    }
+                }
+                .pickerStyle(.segmented)
+
+                Text(vm.selectedTranslationBackend.shortSubtitle)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                if vm.selectedTranslationBackend == .plamo3 {
+                    if case .loading = vm.plamoModelState {
+                        VStack(alignment: .leading, spacing: 4) {
+                            ProgressView(value: vm.plamoProgress)
+                            Text(vm.plamoStatusText)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+
+                    if case .failed(let errMsg) = vm.plamoModelState {
+                        Text(errMsg)
+                            .font(.caption)
+                            .foregroundStyle(.red)
+                    }
+
+                    if case .ready = vm.plamoModelState {
+                        Button("PLaMo 3 0.8B 언로드", role: .destructive) {
+                            vm.unloadPlamo3()
+                        }
+                        .frame(maxWidth: .infinity)
+                        .buttonStyle(.bordered)
+                    } else {
+                        HStack(spacing: 8) {
+                            Button {
+                                vm.loadPlamo3()
+                            } label: {
+                                Text(vm.isPlamoCachedOnDisk ? "PLaMo 3 0.8B 로드" : "PLaMo 3 0.8B 준비")
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .disabled({
+                                if case .loading = vm.plamoModelState { return true }
+                                return false
+                            }())
+
+                            if vm.isPlamoCachedOnDisk {
+                                Button(role: .destructive) {
+                                    vm.clearPlamo3Cache()
+                                } label: {
+                                    Text("캐시 삭제")
+                                }
+                                .buttonStyle(.bordered)
+                                .disabled({
+                                    if case .loading = vm.plamoModelState { return true }
+                                    return false
+                                }())
+                            }
+                        }
+
+                        if vm.isPlamoCachedOnDisk && vm.plamoCachedSizeMB > 0 {
+                            Text(String(format: "로컬 모델 준비됨 (%d MB) · ANE+CPU 실행", vm.plamoCachedSizeMB))
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        } else {
+                            Text("Documents/Models/plamo3-translate-0.8b/에 변환된 .mlmodelc + tokenizer.jsonl을 넣어주세요.")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
+            .padding(.vertical, 2)
+
             DisclosureGroup("오프라인 언어팩 (\(installedCount)/\(totalCount) 설치됨)", isExpanded: $showLanguagePacks) {
                 if vm.packStatuses.isEmpty {
                     Text("언어팩 상태를 불러오는 중…")
@@ -1473,7 +1842,7 @@ struct ContentView: View {
                     Button {
                         vm.runTranslationTest()
                     } label: {
-                        Label("Apple 번역 테스트", systemImage: "character.bubble")
+                        Label("번역 테스트 (\(vm.selectedTranslationBackend.displayName))", systemImage: "character.bubble")
                             .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.bordered)
@@ -1496,6 +1865,117 @@ struct ContentView: View {
                     }
                     if !vm.translationTestText.isEmpty {
                         Text(vm.translationTestText)
+                            .font(.caption.monospaced())
+                            .textSelection(.enabled)
+                    }
+                }
+                .padding(.vertical, 4)
+            }
+        }
+    }
+
+    // MARK: - Section 3: Local LLM (Conversation Support)
+
+    private var localLLMSection: some View {
+        let model = vm.selectedLLMModel
+        let state = vm.llmStates[model] ?? .idle
+        let isCached = vm.llmCachedModels.contains(model)
+        let isReady: Bool = {
+            if case .ready = state { return true }
+            return false
+        }()
+        let isLoading: Bool = {
+            if case .loading = state { return true }
+            return false
+        }()
+
+        return Section("로컬 LLM (대화 지원)") {
+            HStack {
+                Text("LLM 모델")
+                Spacer()
+                Text(model.displayName)
+                    .foregroundStyle(.secondary)
+            }
+
+            Text(model.shortSubtitle)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+            if isLoading {
+                VStack(alignment: .leading, spacing: 6) {
+                    ProgressView(value: vm.llmProgress)
+                    HStack {
+                        Text(vm.llmStatusText)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(2)
+                        Spacer()
+                        Button("취소", role: .destructive) {
+                            vm.cancelLLMDownload()
+                        }
+                        .font(.caption.weight(.semibold))
+                    }
+                }
+            }
+
+            if case .failed(let errMsg) = state {
+                Text(errMsg)
+                    .font(.caption)
+                    .foregroundStyle(.red)
+            }
+
+            if isReady {
+                Button("\(model.displayName) 언로드", role: .destructive) {
+                    vm.unloadLLMModel()
+                }
+                .frame(maxWidth: .infinity)
+                .buttonStyle(.bordered)
+            } else {
+                HStack(spacing: 8) {
+                    Button {
+                        vm.loadLLMModel()
+                    } label: {
+                        Text(isCached ? "캐시에서 로드" : "\(model.displayName) 준비")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(isLoading)
+
+                    if isCached {
+                        Button(role: .destructive) {
+                            vm.deleteLLMCache()
+                        } label: {
+                            Text("캐시 삭제")
+                        }
+                        .buttonStyle(.bordered)
+                        .disabled(isLoading)
+                    }
+                }
+
+                Text(isCached
+                     ? "로컬 캐시됨 · ANE+CPU로 백그라운드 안전 실행 (단일 모델 로드)"
+                     : "최초 1회 \(model.diskSizeHint) 다운로드 필요 · ANE+CPU 실행")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+
+            DisclosureGroup("대화 테스트", isExpanded: $showLLMChatTest) {
+                VStack(alignment: .leading, spacing: 8) {
+                    TextField("질문을 입력하세요", text: $vm.llmTestInput, axis: .vertical)
+                        .lineLimit(1...3)
+                        .textFieldStyle(.roundedBorder)
+
+                    Button {
+                        vm.runLLMChatTest()
+                    } label: {
+                        Label("전송 (\(model.displayName))", systemImage: "paperplane.fill")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(vm.isTestingLLM || !isReady)
+
+                    if !vm.llmTestReply.isEmpty {
+                        Text(vm.llmTestReply)
                             .font(.caption.monospaced())
                             .textSelection(.enabled)
                     }

@@ -1288,6 +1288,15 @@ actor RealtimeStreamManager {
 
         let translationTask = Task<LiveTranslationOutcome, Never> {
             if let target {
+                if await self.translationService.prefersFinalOnlyStreaming() {
+                    return LiveTranslationOutcome(
+                        translatedText: nil,
+                        targetLanguage: target,
+                        translateMs: nil,
+                        translationError: nil,
+                        availableMemoryMB: NetworkUtils.availableMemoryMB()
+                    )
+                }
                 do {
                     let tr = try await self.translationService.translate(
                         text: nextText,

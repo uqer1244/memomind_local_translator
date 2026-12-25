@@ -23,6 +23,10 @@ struct HealthResponse: Codable, Sendable {
     let modelState: String
     let activeEngine: String
     let engineStates: [String: String]
+    let translationEngine: String
+    let translationStates: [String: String]
+    let llmModel: String
+    let llmStates: [String: String]
     let availableMemoryMB: Int
     let thermalState: String
     let localIPs: [LocalAddressInfo]
@@ -34,6 +38,7 @@ struct TranslateRequestBody: Decodable {
     let text: String
     let source: String?
     let target: String?
+    let engine: String?
 }
 
 struct EngineSelectRequest: Decodable {
@@ -45,6 +50,79 @@ struct EngineSelectResponse: Codable, Sendable {
     let ok: Bool
     let activeEngine: String
     let engineStates: [String: String]
+}
+
+struct TranslationEngineSelectRequest: Decodable {
+    let engine: String
+    let load: Bool?
+}
+
+struct TranslationEngineSelectResponse: Codable, Sendable {
+    let ok: Bool
+    let activeTranslationEngine: String
+    let translationStates: [String: String]
+}
+
+struct LLMChatRequestBody: Decodable {
+    let messages: [LLMChatMessageDTO]?
+    let prompt: String?
+    let system: String?
+    let maxTokens: Int?
+    let reset: Bool?
+    let model: String?
+}
+
+struct LLMModelActionRequest: Decodable {
+    let model: String?
+    let action: String?
+    let load: Bool?
+}
+
+struct LLMModelActionResponse: Codable, Sendable {
+    let ok: Bool
+    let activeLLM: String
+    let llmStates: [String: String]
+}
+
+struct LLMReplySuggestRequestBody: Decodable {
+    let recentTurns: [ConversationTurn]?
+    let lastUtterance: String?
+    let translatedUtterance: String?
+    let replyLanguage: String?
+    let count: Int?
+    let tone: String?
+}
+
+struct OpenAIChatRequest: Decodable {
+    let model: String?
+    let messages: [LLMChatMessageDTO]
+    let max_tokens: Int?
+}
+
+struct OpenAIChatMessage: Codable, Sendable {
+    let role: String
+    let content: String
+}
+
+struct OpenAIChatChoice: Codable, Sendable {
+    let index: Int
+    let message: OpenAIChatMessage
+    let finish_reason: String
+}
+
+struct OpenAIChatUsage: Codable, Sendable {
+    let prompt_tokens: Int
+    let completion_tokens: Int
+    let total_tokens: Int
+}
+
+struct OpenAIChatResponse: Codable, Sendable {
+    let id: String
+    let object: String
+    let created: Int
+    let model: String
+    let choices: [OpenAIChatChoice]
+    let usage: OpenAIChatUsage
 }
 
 struct LanguageSyncRequest: Decodable {
@@ -95,6 +173,8 @@ struct SnapshotProvider: Sendable {
     let onInferenceFinish: @MainActor @Sendable (_ result: ASRRunResult?, _ error: String?) -> Void
     let onRemotePhase: @MainActor @Sendable (_ phase: String, _ label: String) -> Void
     let onEngineSelect: @MainActor @Sendable (_ backend: ASRBackend, _ shouldLoad: Bool) -> Void
+    let onTranslationEngineSelect: @MainActor @Sendable (_ backend: TranslationBackend, _ shouldLoad: Bool) -> Void
+    let onLLMModelAction: @MainActor @Sendable (_ model: LocalLLMModel, _ action: String) -> Void
     let onLanguageSync: @MainActor @Sendable (_ source: String?, _ target: String?) -> Void
     let getLogs: @MainActor @Sendable () -> LogsResponse
 }
@@ -106,6 +186,7 @@ final class LocalHTTPServer: @unchecked Sendable {
     private let port: UInt16
     private let asrEngine: ASREngine
     private let translationService: AppleTranslationService
+    private let localLLMService: LocalLLMService
     private let streamManager: RealtimeStreamManager
     private let snapshotProvider: SnapshotProvider
     private let queue = DispatchQueue(label: "com.memolocal.httpserver")
@@ -116,6 +197,7 @@ final class LocalHTTPServer: @unchecked Sendable {
         port: UInt16 = defaultPort,
         asrEngine: ASREngine,
         translationService: AppleTranslationService,
+        localLLMService: LocalLLMService,
         streamManager: RealtimeStreamManager,
         snapshotProvider: SnapshotProvider,
         onStateChange: @escaping @MainActor @Sendable (Bool, String?) -> Void
@@ -123,6 +205,7 @@ final class LocalHTTPServer: @unchecked Sendable {
         self.port = port
         self.asrEngine = asrEngine
         self.translationService = translationService
+        self.localLLMService = localLLMService
         self.streamManager = streamManager
         self.snapshotProvider = snapshotProvider
         self.onStateChange = onStateChange
@@ -330,6 +413,10 @@ final class LocalHTTPServer: @unchecked Sendable {
             let modelState = await asrEngine.currentState()
             let activeEngine = await asrEngine.currentBackend()
             let engineStates = await asrEngine.allStateSummaries()
+            let translationEngine = await translationService.currentBackend()
+            let translationStates = await translationService.allStateSummaries()
+            let llmModel = await localLLMService.currentModel()
+            let llmStates = await localLLMService.allStateSummaries()
             let hasSample = await asrEngine.hasRecordedSample()
             let installedPacks = await translationService.installedPackIds()
             let response = HealthResponse(
@@ -343,6 +430,10 @@ final class LocalHTTPServer: @unchecked Sendable {
                 modelState: modelState.summary,
                 activeEngine: activeEngine.rawValue,
                 engineStates: engineStates,
+                translationEngine: translationEngine.rawValue,
+                translationStates: translationStates,
+                llmModel: llmModel.rawValue,
+                llmStates: llmStates,
                 availableMemoryMB: NetworkUtils.availableMemoryMB(),
                 thermalState: NetworkUtils.thermalStateName(),
                 localIPs: NetworkUtils.localIPv4Addresses(),
@@ -392,15 +483,18 @@ final class LocalHTTPServer: @unchecked Sendable {
             let bodyText: String
             let sourceParam: String?
             let targetParam: String
+            let engineParam: String?
 
             if let jsonReq = try? JSONDecoder().decode(TranslateRequestBody.self, from: request.body) {
                 bodyText = jsonReq.text
                 sourceParam = jsonReq.source ?? request.query["source"]
                 targetParam = jsonReq.target ?? request.query["target"] ?? "ko"
+                engineParam = jsonReq.engine ?? request.query["engine"]
             } else {
                 bodyText = String(data: request.body, encoding: .utf8) ?? ""
                 sourceParam = request.query["source"]
                 targetParam = request.query["target"] ?? "ko"
+                engineParam = request.query["engine"]
             }
 
             if bodyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -409,12 +503,15 @@ final class LocalHTTPServer: @unchecked Sendable {
                 return
             }
 
+            let requestedBackend = TranslationBackend.parse(engineParam)
+
             do {
                 let result = try await translationService.translate(
                     text: bodyText,
                     source: sourceParam,
                     target: targetParam,
-                    appState: snap.appState
+                    appState: snap.appState,
+                    backend: requestedBackend
                 )
                 sendJSON(status: 200, statusText: "OK", payload: result, on: connection)
                 await snapshotProvider.onLog(ServerLogEntry(
@@ -424,7 +521,15 @@ final class LocalHTTPServer: @unchecked Sendable {
                     status: 200,
                     appState: snap.appState,
                     elapsedMs: result.elapsedMs,
-                    summary: "\(result.sourceLanguage)->\(result.targetLanguage) \"\(result.translatedText.prefix(40))\""
+                    summary: "[\(result.engine)] \(result.sourceLanguage)->\(result.targetLanguage) \"\(result.translatedText.prefix(40))\""
+                ))
+            } catch AppleTranslationError.plamoNotLoaded {
+                let msg = "translation_model_not_loaded"
+                sendJSON(status: 503, statusText: "Service Unavailable",
+                         payload: ErrorResponse(ok: false, error: msg), on: connection)
+                await snapshotProvider.onLog(ServerLogEntry(
+                    timestamp: Date(), method: request.method, path: request.path,
+                    status: 503, appState: snap.appState, elapsedMs: 0, summary: msg
                 ))
             } catch AppleTranslationError.packNotInstalled(let src, let dst) {
                 let msg = "pack_not_installed: \(src)->\(dst)"
@@ -441,6 +546,262 @@ final class LocalHTTPServer: @unchecked Sendable {
                     timestamp: Date(), method: request.method, path: request.path,
                     status: 500, appState: snap.appState, elapsedMs: 0, summary: error.localizedDescription
                 ))
+            }
+
+        case ("POST", "/translation-engine"):
+            let jsonReq = try? JSONDecoder().decode(TranslationEngineSelectRequest.self, from: request.body)
+            let rawEngine = jsonReq?.engine ?? request.query["engine"]
+            guard let backend = TranslationBackend.parse(rawEngine) else {
+                sendJSON(status: 400, statusText: "Bad Request",
+                         payload: ErrorResponse(ok: false, error: "invalid_translation_engine"), on: connection)
+                return
+            }
+            let loadFlag = request.query["load"]?.lowercased()
+            let shouldLoad = jsonReq?.load ?? (loadFlag == "1" || loadFlag == "true")
+            await translationService.selectBackend(backend)
+            await snapshotProvider.onTranslationEngineSelect(backend, shouldLoad)
+            let states = await translationService.allStateSummaries()
+            sendJSON(
+                status: 200,
+                statusText: "OK",
+                payload: TranslationEngineSelectResponse(
+                    ok: true,
+                    activeTranslationEngine: backend.rawValue,
+                    translationStates: states
+                ),
+                on: connection
+            )
+
+        case ("GET", "/llm/status"):
+            let active = await localLLMService.currentModel()
+            let states = await localLLMService.allStateSummaries()
+            let cached = await localLLMService.cachedModelIds()
+            let ctx = await localLLMService.loadedContextLength()
+            sendJSON(
+                status: 200,
+                statusText: "OK",
+                payload: LLMStatusResponse(
+                    ok: true,
+                    activeLLM: active.rawValue,
+                    llmStates: states,
+                    cachedModels: cached,
+                    contextLength: ctx,
+                    availableMemoryMB: NetworkUtils.availableMemoryMB(),
+                    thermalState: NetworkUtils.thermalStateName()
+                ),
+                on: connection
+            )
+
+        case ("POST", "/llm/model"):
+            let jsonReq = try? JSONDecoder().decode(LLMModelActionRequest.self, from: request.body)
+            let rawModel = jsonReq?.model ?? request.query["model"]
+            let currentModel = await localLLMService.currentModel()
+            let targetModel: LocalLLMModel
+            if let rawModel, !rawModel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                guard let parsed = LocalLLMModel.parse(rawModel) else {
+                    sendJSON(status: 400, statusText: "Bad Request",
+                             payload: ErrorResponse(ok: false, error: "invalid_llm_model"), on: connection)
+                    return
+                }
+                targetModel = parsed
+            } else {
+                targetModel = currentModel
+            }
+
+            let rawAction = (jsonReq?.action ?? request.query["action"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            let loadFlag = request.query["load"]?.lowercased()
+            let shouldLoad = jsonReq?.load ?? (loadFlag == "1" || loadFlag == "true")
+            let action: String
+            if rawAction == "unload" {
+                action = "unload"
+                await localLLMService.unloadModel(targetModel)
+            } else if rawAction == "load" || shouldLoad {
+                action = "load"
+                await localLLMService.selectModel(targetModel)
+            } else {
+                action = "select"
+                await localLLMService.selectModel(targetModel)
+            }
+
+            await snapshotProvider.onLLMModelAction(targetModel, action)
+            let states = await localLLMService.allStateSummaries()
+            sendJSON(
+                status: 200,
+                statusText: "OK",
+                payload: LLMModelActionResponse(
+                    ok: true,
+                    activeLLM: targetModel.rawValue,
+                    llmStates: states
+                ),
+                on: connection
+            )
+
+        case ("POST", "/llm/chat"):
+            let jsonReq = try? JSONDecoder().decode(LLMChatRequestBody.self, from: request.body)
+            let fallbackPrompt = jsonReq == nil ? String(data: request.body, encoding: .utf8) : nil
+            let rawModel = jsonReq?.model ?? request.query["model"]
+            let modelOverride: LocalLLMModel?
+            if let rawModel, !rawModel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                guard let parsed = LocalLLMModel.parse(rawModel) else {
+                    sendJSON(status: 400, statusText: "Bad Request",
+                             payload: ErrorResponse(ok: false, error: "invalid_llm_model"), on: connection)
+                    return
+                }
+                modelOverride = parsed
+            } else {
+                modelOverride = nil
+            }
+
+            do {
+                let result = try await localLLMService.chat(
+                    messages: jsonReq?.messages,
+                    prompt: jsonReq?.prompt ?? fallbackPrompt,
+                    system: jsonReq?.system ?? request.query["system"],
+                    maxTokens: jsonReq?.maxTokens,
+                    reset: jsonReq?.reset ?? true,
+                    appState: snap.appState,
+                    modelOverride: modelOverride
+                )
+                sendJSON(status: 200, statusText: "OK", payload: result, on: connection)
+                await snapshotProvider.onLog(ServerLogEntry(
+                    timestamp: Date(),
+                    method: request.method,
+                    path: request.path,
+                    status: 200,
+                    appState: snap.appState,
+                    elapsedMs: result.elapsedMs,
+                    summary: "[\(result.model)] \(result.generatedTokens)tok \"\(result.reply.prefix(40))\""
+                ))
+            } catch LocalLLMError.emptyPrompt {
+                sendJSON(status: 400, statusText: "Bad Request",
+                         payload: ErrorResponse(ok: false, error: "empty_prompt"), on: connection)
+            } catch LocalLLMError.modelNotLoaded {
+                sendJSON(status: 503, statusText: "Service Unavailable",
+                         payload: ErrorResponse(ok: false, error: "llm_model_not_loaded"), on: connection)
+                await snapshotProvider.onLog(ServerLogEntry(
+                    timestamp: Date(), method: request.method, path: request.path,
+                    status: 503, appState: snap.appState, elapsedMs: 0, summary: "llm_model_not_loaded"
+                ))
+            } catch {
+                sendJSON(status: 500, statusText: "Internal Server Error",
+                         payload: ErrorResponse(ok: false, error: error.localizedDescription), on: connection)
+                await snapshotProvider.onLog(ServerLogEntry(
+                    timestamp: Date(), method: request.method, path: request.path,
+                    status: 500, appState: snap.appState, elapsedMs: 0, summary: error.localizedDescription
+                ))
+            }
+
+        case ("POST", "/llm/reply-suggest"):
+            guard let jsonReq = try? JSONDecoder().decode(LLMReplySuggestRequestBody.self, from: request.body) else {
+                sendJSON(status: 400, statusText: "Bad Request",
+                         payload: ErrorResponse(ok: false, error: "invalid_request_body"), on: connection)
+                return
+            }
+
+            let replyLang = jsonReq.replyLanguage ?? request.query["replyLanguage"] ?? "en"
+            var turns = jsonReq.recentTurns ?? []
+            if turns.isEmpty, let last = jsonReq.lastUtterance?.trimmingCharacters(in: .whitespacesAndNewlines), !last.isEmpty {
+                turns = [ConversationTurn(
+                    speaker: "other",
+                    text: last,
+                    translated: jsonReq.translatedUtterance ?? "",
+                    language: replyLang
+                )]
+            }
+
+            do {
+                let translator = self.translationService
+                let currentAppState = snap.appState
+                let result = try await localLLMService.suggestReplies(
+                    recentTurns: turns,
+                    replyLanguage: replyLang,
+                    count: jsonReq.count ?? 2,
+                    tone: jsonReq.tone ?? "polite",
+                    appState: currentAppState,
+                    translateBatchToKorean: { texts, sourceCode in
+                        try? await translator.translateBatch(
+                            texts: texts,
+                            source: sourceCode,
+                            target: "ko",
+                            appState: currentAppState
+                        )
+                    }
+                )
+                sendJSON(status: 200, statusText: "OK", payload: result, on: connection)
+                await snapshotProvider.onLog(ServerLogEntry(
+                    timestamp: Date(),
+                    method: request.method,
+                    path: request.path,
+                    status: 200,
+                    appState: snap.appState,
+                    elapsedMs: result.elapsedMs,
+                    summary: "[\(result.model)] \(result.suggestions.count) replies (\(result.replyLanguage))"
+                ))
+            } catch LocalLLMError.emptyPrompt {
+                sendJSON(status: 400, statusText: "Bad Request",
+                         payload: ErrorResponse(ok: false, error: "empty_prompt"), on: connection)
+            } catch LocalLLMError.modelNotLoaded {
+                sendJSON(status: 503, statusText: "Service Unavailable",
+                         payload: ErrorResponse(ok: false, error: "llm_model_not_loaded"), on: connection)
+            } catch {
+                sendJSON(status: 500, statusText: "Internal Server Error",
+                         payload: ErrorResponse(ok: false, error: error.localizedDescription), on: connection)
+            }
+
+        case ("POST", "/v1/chat/completions"):
+            guard let jsonReq = try? JSONDecoder().decode(OpenAIChatRequest.self, from: request.body) else {
+                sendJSON(status: 400, statusText: "Bad Request",
+                         payload: ErrorResponse(ok: false, error: "invalid_request_body"), on: connection)
+                return
+            }
+            let modelOverride = LocalLLMModel.parse(jsonReq.model)
+            do {
+                let result = try await localLLMService.chat(
+                    messages: jsonReq.messages,
+                    prompt: nil,
+                    system: nil,
+                    maxTokens: jsonReq.max_tokens,
+                    reset: true,
+                    appState: snap.appState,
+                    modelOverride: modelOverride
+                )
+                let response = OpenAIChatResponse(
+                    id: "chatcmpl-\(UUID().uuidString.prefix(12))",
+                    object: "chat.completion",
+                    created: Int(Date().timeIntervalSince1970),
+                    model: result.model,
+                    choices: [
+                        OpenAIChatChoice(
+                            index: 0,
+                            message: OpenAIChatMessage(role: "assistant", content: result.reply),
+                            finish_reason: "stop"
+                        )
+                    ],
+                    usage: OpenAIChatUsage(
+                        prompt_tokens: result.promptTokens,
+                        completion_tokens: result.generatedTokens,
+                        total_tokens: result.promptTokens + result.generatedTokens
+                    )
+                )
+                sendJSON(status: 200, statusText: "OK", payload: response, on: connection)
+                await snapshotProvider.onLog(ServerLogEntry(
+                    timestamp: Date(),
+                    method: request.method,
+                    path: request.path,
+                    status: 200,
+                    appState: snap.appState,
+                    elapsedMs: result.elapsedMs,
+                    summary: "[\(result.model)] \(result.generatedTokens)tok \"\(result.reply.prefix(40))\""
+                ))
+            } catch LocalLLMError.emptyPrompt {
+                sendJSON(status: 400, statusText: "Bad Request",
+                         payload: ErrorResponse(ok: false, error: "empty_prompt"), on: connection)
+            } catch LocalLLMError.modelNotLoaded {
+                sendJSON(status: 503, statusText: "Service Unavailable",
+                         payload: ErrorResponse(ok: false, error: "llm_model_not_loaded"), on: connection)
+            } catch {
+                sendJSON(status: 500, statusText: "Internal Server Error",
+                         payload: ErrorResponse(ok: false, error: error.localizedDescription), on: connection)
             }
 
         case ("POST", "/engine"):

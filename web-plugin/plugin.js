@@ -58,6 +58,7 @@ const ui = {
   captureMode: el('capture-mode'),
   vadProfile: el('vad-profile'),
   captionFlow: el('caption-flow'),
+  captionHold: el('caption-hold'),
   readingSpeed: el('reading-speed'),
   readingSpeedLabel: el('reading-speed-label'),
   displayMode: el('display-mode'),
@@ -92,6 +93,7 @@ const state = {
   liveInterimSegId: 0,
   vadState: null,
   rms: 0,
+  lastRenderedMicLevel: -1,
   streamSessionId: null,
   isRealtimeSession: false,
   replyMode: false,
@@ -107,6 +109,7 @@ const state = {
   enteringLineIds: new Set(),
   enterProgress: 1,
   animTimers: [],
+  captionExpireTimer: null,
   activeCapture: null,
   captureStopping: false,
   captureCancelled: false,
@@ -191,7 +194,15 @@ function updateControls() {
 }
 
 const MAX_ROLLING_LINES = 3;
+const CAPTION_HOLD_OPTIONS = new Set([0, 5, 8, 15, 30]);
 const TERMINAL_PUNCT_RE = /[.?!。？！…]["'”’)\]]*$/;
+
+function getCaptionHoldSec() {
+  const raw = Number(ui.captionHold?.value);
+  if (!Number.isFinite(raw)) return 8;
+  const rounded = Math.round(raw);
+  return CAPTION_HOLD_OPTIONS.has(rounded) ? rounded : 8;
+}
 
 function getReadingSpeed() {
   const raw = Number(ui.readingSpeed?.value);
@@ -212,38 +223,6 @@ function updateReadingSpeedLabel() {
   if (ui.readingSpeedLabel) {
     ui.readingSpeedLabel.textContent = `${getReadingSpeed().toFixed(1)}x`;
   }
-}
-
-function effectiveCharCount(text) {
-  let count = 0;
-  for (const ch of Array.from(String(text || ''))) {
-    const code = ch.codePointAt(0) || 0;
-    const isCJK = (code >= 0xac00 && code <= 0xd7af)
-      || (code >= 0x4e00 && code <= 0x9fff)
-      || (code >= 0x3040 && code <= 0x30ff)
-      || (code >= 0x3130 && code <= 0x318f);
-    count += isCJK ? 1.0 : 0.5;
-  }
-  return count;
-}
-
-function computeLineDurationMs(lineText, queueLen, visibleLines) {
-  const speed = getReadingSpeed();
-  const eff = Math.max(8, effectiveCharCount(lineText));
-  let ms = (eff / (BASE_READING_CPS * speed)) * 1000;
-
-  const overflow = Math.max(0, queueLen - visibleLines);
-  if (overflow >= 6) {
-    ms *= 0.6;
-  } else if (overflow >= 3) {
-    ms *= 0.78;
-  } else if (overflow >= 1) {
-    ms *= 0.92;
-  }
-
-  const minMs = Math.max(450, Math.round(1100 / Math.max(1, speed)));
-  const maxMs = Math.min(5500, Math.round(3600 / Math.min(1, speed)));
-  return Math.max(minMs, Math.min(maxMs, Math.round(ms)));
 }
 
 function clearAnimTimers() {
@@ -294,8 +273,77 @@ function startEnterAnim(newIds, prevAges) {
   }, 120));
 }
 
+function clearCaptionExpireTimer() {
+  if (state.captionExpireTimer) {
+    clearTimeout(state.captionExpireTimer);
+    state.captionExpireTimer = null;
+  }
+}
+
+function scheduleCaptionExpiration() {
+  clearCaptionExpireTimer();
+  const holdSec = getCaptionHoldSec();
+  if (holdSec <= 0) return;
+  const holdMs = holdSec * 1000;
+  const flow = ui.captionFlow?.value || 'rolling';
+
+  if (flow === 'rolling') {
+    if (state.rollingQueue.length === 0) return;
+    const oldest = state.rollingQueue[0];
+    const updatedAt = typeof oldest === 'object' && Number.isFinite(oldest.updatedAt)
+      ? oldest.updatedAt
+      : Date.now();
+    const delayMs = Math.max(50, (updatedAt + holdMs) - Date.now());
+    state.captionExpireTimer = setTimeout(() => {
+      state.captionExpireTimer = null;
+      if (state.rollingQueue.length === 0) return;
+      const now = Date.now();
+      const prevCount = state.rollingQueue.length;
+      const prevAges = {};
+      for (let i = 0; i < prevCount; i += 1) {
+        const item = state.rollingQueue[i];
+        if (item && typeof item === 'object') {
+          prevAges[item.id] = (prevCount - 1) - i;
+        }
+      }
+      const dropped = [];
+      while (state.rollingQueue.length > 0) {
+        const head = state.rollingQueue[0];
+        const ts = typeof head === 'object' && Number.isFinite(head.updatedAt) ? head.updatedAt : 0;
+        if (now - ts >= holdMs - 40) {
+          dropped.push(state.rollingQueue.shift());
+        } else {
+          break;
+        }
+      }
+      if (dropped.length > 0) {
+        if (state.rollingQueue.length === 0 && !state.liveInterimTranslated) {
+          state.source = '';
+          state.translated = '';
+        }
+        startScrollAnim(dropped.slice(-MAX_ROLLING_LINES), Math.min(dropped.length, MAX_ROLLING_LINES), prevAges, new Set());
+        void renderHud();
+      }
+      scheduleCaptionExpiration();
+    }, delayMs);
+    return;
+  }
+
+  if (!state.isInterim && (state.source || state.translated)) {
+    state.captionExpireTimer = setTimeout(() => {
+      state.captionExpireTimer = null;
+      if (!state.isInterim) {
+        state.source = '';
+        state.translated = '';
+        void renderHud();
+      }
+    }, holdMs);
+  }
+}
+
 function clearRollingQueue() {
   clearAnimTimers();
+  clearCaptionExpireTimer();
   state.rollingQueue = [];
   state.nextSentenceId = 0;
   state.exitingLines = [];
@@ -313,6 +361,7 @@ function enqueueRollingText(text) {
   const clean = String(text || '').trim();
   if (!clean) return;
 
+  const now = Date.now();
   const prevCount = state.rollingQueue.length;
   const prevAges = {};
   for (let i = 0; i < prevCount; i += 1) {
@@ -335,7 +384,7 @@ function enqueueRollingText(text) {
       const mergedLines = renderer.wrapTranslatedLines(lastText + sep + clean, ui.displayMode.value);
       for (let idx = 0; idx < mergedLines.length; idx += 1) {
         const id = idx === 0 ? prevId : state.nextLineId++;
-        state.rollingQueue.push({ id, text: mergedLines[idx], sentenceId: sid });
+        state.rollingQueue.push({ id, text: mergedLines[idx], sentenceId: sid, updatedAt: now });
         if (idx > 0) {
           newIds.add(id);
         }
@@ -346,7 +395,7 @@ function enqueueRollingText(text) {
       const lines = renderer.wrapTranslatedLines(clean, ui.displayMode.value);
       for (let idx = 0; idx < lines.length; idx += 1) {
         const id = state.nextLineId++;
-        state.rollingQueue.push({ id, text: lines[idx], sentenceId: sid });
+        state.rollingQueue.push({ id, text: lines[idx], sentenceId: sid, updatedAt: now });
         newIds.add(id);
       }
     }
@@ -356,7 +405,7 @@ function enqueueRollingText(text) {
     const lines = renderer.wrapTranslatedLines(clean, ui.displayMode.value);
     for (let idx = 0; idx < lines.length; idx += 1) {
       const id = state.nextLineId++;
-      state.rollingQueue.push({ id, text: lines[idx], sentenceId: sid });
+      state.rollingQueue.push({ id, text: lines[idx], sentenceId: sid, updatedAt: now });
       newIds.add(id);
     }
   }
@@ -370,6 +419,8 @@ function enqueueRollingText(text) {
   } else if (newIds.size > 0) {
     startEnterAnim(newIds, prevAges);
   }
+
+  scheduleCaptionExpiration();
 }
 
 function buildHudState() {
@@ -388,6 +439,7 @@ function buildHudState() {
     displayMode: ui.displayMode.value,
     isInterim: state.isInterim,
     vadState: state.vadState,
+    rms: state.activeCapture ? state.rms : 0,
     isRealtime: state.isRealtimeSession,
     replyMode: state.replyMode,
     captionFlow: ui.captionFlow?.value || 'rolling',
@@ -415,20 +467,17 @@ function clearVadHudTimer() {
 }
 
 function scheduleVadHudRender() {
-  const rollingBusy = ui.captionFlow?.value === 'rolling' && state.rollingQueue.length > getRollingVisibleMax();
-  if (rollingBusy && !state.liveInterimTranslated) {
-    return;
-  }
   clearVadHudTimer();
   state.vadHudTimer = setTimeout(() => {
     state.vadHudTimer = null;
     void renderHud();
-  }, 250);
+  }, 180);
 }
 
 async function renderHud() {
   clearVadHudTimer();
   const hudState = buildHudState();
+  state.lastRenderedMicLevel = Math.min(1, Math.max(0, (Number(hudState.rms) || 0) * 9));
   updateControls();
   try {
     const res = await renderer.render(hudState, {
@@ -522,6 +571,7 @@ async function saveSettings() {
       captureMode: ui.captureMode.value,
       vadProfile: ui.vadProfile.value,
       captionFlow: ui.captionFlow.value,
+      captionHoldSec: getCaptionHoldSec(),
       readingSpeed: getReadingSpeed(),
       displayMode: ui.displayMode.value,
       pickupMode: ui.pickupMode.value,
@@ -548,6 +598,9 @@ async function loadSettings() {
     if (typeof value.captureMode === 'string') ui.captureMode.value = value.captureMode;
     if (typeof value.vadProfile === 'string') ui.vadProfile.value = value.vadProfile;
     if (typeof value.captionFlow === 'string') ui.captionFlow.value = value.captionFlow;
+    if (typeof value.captionHoldSec === 'number' && CAPTION_HOLD_OPTIONS.has(value.captionHoldSec) && ui.captionHold) {
+      ui.captionHold.value = String(value.captionHoldSec);
+    }
     if (typeof value.readingSpeed === 'number' && Number.isFinite(value.readingSpeed)) {
       ui.readingSpeed.value = String(Math.max(0.5, Math.min(4.0, value.readingSpeed)));
       updateReadingSpeedLabel();
@@ -659,6 +712,8 @@ async function runTranslateAndDisplayTest() {
     if (isRolling) {
       clearRollingQueue();
       enqueueRollingText(state.translated || state.source);
+    } else {
+      scheduleCaptionExpiration();
     }
     upsertHistoryItem({
       key: `test-${Date.now()}`,
@@ -776,6 +831,8 @@ function applyStreamEvent(ev, sessionId) {
     commitConfirmed(state.source, state.translated, state.elapsedMs, pair);
     if (ui.captionFlow?.value === 'rolling') {
       enqueueRollingText(state.translated || state.source);
+    } else {
+      scheduleCaptionExpiration();
     }
     upsertHistoryItem({
       key,
@@ -819,10 +876,11 @@ function enqueueStreamChunk(sessionId, packets) {
       }
 
       updateVadMeter();
+      const level = Math.min(1, Math.max(0, state.rms * 9));
       if (events.length > 0) {
         clearVadHudTimer();
         void renderHud();
-      } else if (prevVad !== state.vadState) {
+      } else if (prevVad !== state.vadState || Math.abs(level - state.lastRenderedMicLevel) >= 0.06) {
         scheduleVadHudRender();
       }
     } catch (error) {
@@ -891,6 +949,7 @@ function enqueueTranscribe(packets) {
       } else {
         setNotice(`완료 (${timing}): ${state.translated || state.source || '(무음)'}`);
       }
+      scheduleCaptionExpiration();
       await renderHud();
     } catch (error) {
       const stillRecording = Boolean(state.activeCapture);
@@ -1354,6 +1413,7 @@ for (const input of [
   ui.captureMode,
   ui.vadProfile,
   ui.captionFlow,
+  ui.captionHold,
   ui.displayMode,
   ui.pickupMode,
   ui.interimEnabled,
@@ -1363,6 +1423,9 @@ for (const input of [
     void saveSettings();
     if (input === ui.sourceLang || input === ui.targetLang) {
       void syncLanguageToServer();
+    }
+    if (input === ui.captionHold || input === ui.captionFlow) {
+      scheduleCaptionExpiration();
     }
     void renderHud();
   });
