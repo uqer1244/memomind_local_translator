@@ -7,33 +7,68 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		C00000000000000000000001 /* MemoASRLocalSpikeApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000001 /* MemoASRLocalSpikeApp.swift */; };
-		C00000000000000000000002 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000002 /* ContentView.swift */; };
-		C00000000000000000000003 /* NetworkUtils.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000003 /* NetworkUtils.swift */; };
-		C00000000000000000000004 /* BackgroundKeepAlive.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000004 /* BackgroundKeepAlive.swift */; };
-		C00000000000000000000005 /* ASREngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000005 /* ASREngine.swift */; };
-		C00000000000000000000006 /* LocalHTTPServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000006 /* LocalHTTPServer.swift */; };
-		C00000000000000000000007 /* AudioRecorderHelper.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000007 /* AudioRecorderHelper.swift */; };
-		C00000000000000000000009 /* Qwen3MelExtractor.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000009 /* Qwen3MelExtractor.swift */; };
-		C00000000000000000000010 /* Qwen3Tokenizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000010 /* Qwen3Tokenizer.swift */; };
-		C00000000000000000000011 /* Qwen3CoreMLRunner.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000011 /* Qwen3CoreMLRunner.swift */; };
+		F10000000000000000000001 /* ASREngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000001 /* ASREngine.swift */; };
+		F10000000000000000000002 /* AppleSpeechRunner.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000002 /* AppleSpeechRunner.swift */; };
+		F10000000000000000000003 /* Qwen3CoreMLRunner.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000003 /* Qwen3CoreMLRunner.swift */; };
+		F10000000000000000000004 /* Qwen3MelExtractor.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000004 /* Qwen3MelExtractor.swift */; };
+		F10000000000000000000005 /* Qwen3Tokenizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000005 /* Qwen3Tokenizer.swift */; };
+		F10000000000000000000006 /* SenseVoiceCoreMLRunner.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000006 /* SenseVoiceCoreMLRunner.swift */; };
+		F10000000000000000000007 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000007 /* ContentView.swift */; };
+		F10000000000000000000008 /* MemoASRLocalSpikeApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000008 /* MemoASRLocalSpikeApp.swift */; };
+		F10000000000000000000009 /* SpikeViewModel+Diagnostics.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000009 /* SpikeViewModel+Diagnostics.swift */; };
+		F1000000000000000000000A /* SpikeViewModel+Engines.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0000000000000000000000A /* SpikeViewModel+Engines.swift */; };
+		F1000000000000000000000B /* SpikeViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0000000000000000000000B /* SpikeViewModel.swift */; };
+		F1000000000000000000000C /* GPSSectionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0000000000000000000000C /* GPSSectionView.swift */; };
+		F1000000000000000000000D /* HomeDashboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0000000000000000000000D /* HomeDashboardView.swift */; };
+		F1000000000000000000000E /* LiveStatusSectionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0000000000000000000000E /* LiveStatusSectionView.swift */; };
+		F1000000000000000000000F /* LocalLLMSectionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0000000000000000000000F /* LocalLLMSectionView.swift */; };
+		F10000000000000000000010 /* SpeechTranslationSectionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000010 /* SpeechTranslationSectionView.swift */; };
+		F10000000000000000000011 /* GlassesHUDCanvasView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000011 /* GlassesHUDCanvasView.swift */; };
+		F10000000000000000000012 /* GlassesHUDSimulator+Demo.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000012 /* GlassesHUDSimulator+Demo.swift */; };
+		F10000000000000000000013 /* GlassesHUDSimulator+ReplyAssist.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000013 /* GlassesHUDSimulator+ReplyAssist.swift */; };
+		F10000000000000000000014 /* GlassesHUDSimulator.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000014 /* GlassesHUDSimulator.swift */; };
+		F10000000000000000000015 /* GlassesHUDSimulatorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000015 /* GlassesHUDSimulatorView.swift */; };
+		F10000000000000000000016 /* GlassesHUDTextWrapper.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000016 /* GlassesHUDTextWrapper.swift */; };
+		F10000000000000000000017 /* HUDModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000017 /* HUDModels.swift */; };
+		F10000000000000000000018 /* LocalMicStreamCapturer.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000018 /* LocalMicStreamCapturer.swift */; };
+		F10000000000000000000019 /* TranslationHistoryStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000019 /* TranslationHistoryStore.swift */; };
+		F1000000000000000000001A /* TranslationHistoryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0000000000000000000001A /* TranslationHistoryView.swift */; };
+		F1000000000000000000001B /* TravelLogStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0000000000000000000001B /* TravelLogStore.swift */; };
+		F1000000000000000000001C /* TravelMapView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0000000000000000000001C /* TravelMapView.swift */; };
+		F1000000000000000000001D /* LocalLLMService+ReplySuggest.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0000000000000000000001D /* LocalLLMService+ReplySuggest.swift */; };
+		F1000000000000000000001E /* LocalLLMService.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0000000000000000000001E /* LocalLLMService.swift */; };
+		F1000000000000000000001F /* LocalLLMTypes.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0000000000000000000001F /* LocalLLMTypes.swift */; };
 		C00000000000000000000012 /* LiveActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000012 /* LiveActivityAttributes.swift */; };
-		C00000000000000000000013 /* LiveActivityManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000013 /* LiveActivityManager.swift */; };
-		C00000000000000000000017 /* AppleTranslationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000017 /* AppleTranslationService.swift */; };
-		C00000000000000000000018 /* RealtimeStreamManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000018 /* RealtimeStreamManager.swift */; };
-		C00000000000000000000019 /* SenseVoiceCoreMLRunner.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000019 /* SenseVoiceCoreMLRunner.swift */; };
-		C00000000000000000000020 /* AppleSpeechRunner.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000020 /* AppleSpeechRunner.swift */; };
-		C00000000000000000000021 /* TravelLogStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000021 /* TravelLogStore.swift */; };
-		C00000000000000000000022 /* TravelMapView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000022 /* TravelMapView.swift */; };
-		C00000000000000000000023 /* TranslationHistoryStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000023 /* TranslationHistoryStore.swift */; };
-		C00000000000000000000024 /* TranslationHistoryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000024 /* TranslationHistoryView.swift */; };
-		C00000000000000000000025 /* GlassesHUDSimulator.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000025 /* GlassesHUDSimulator.swift */; };
-		C00000000000000000000026 /* GlassesHUDSimulatorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000026 /* GlassesHUDSimulatorView.swift */; };
-		C00000000000000000000027 /* CoreMLDownloadHelper.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000027 /* CoreMLDownloadHelper.swift */; };
-		C00000000000000000000028 /* Plamo3Tokenizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000028 /* Plamo3Tokenizer.swift */; };
-		C00000000000000000000029 /* PLaMo3TranslateCoreMLRunner.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000029 /* PLaMo3TranslateCoreMLRunner.swift */; };
-		C00000000000000000000030 /* LocalLLMService.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000030 /* LocalLLMService.swift */; };
-		C00000000000000000000031 /* ReplyAssistEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000031 /* ReplyAssistEngine.swift */; };
+		F10000000000000000000020 /* LiveActivityManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000020 /* LiveActivityManager.swift */; };
+		F10000000000000000000021 /* EnglishPronouncer.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000021 /* EnglishPronouncer.swift */; };
+		F10000000000000000000022 /* HangulJamoUtils.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000022 /* HangulJamoUtils.swift */; };
+		F10000000000000000000023 /* JapanesePronouncer.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000023 /* JapanesePronouncer.swift */; };
+		F10000000000000000000024 /* ReplyAssistModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000024 /* ReplyAssistModels.swift */; };
+		F10000000000000000000025 /* ReplySuggestionParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000025 /* ReplySuggestionParser.swift */; };
+		F10000000000000000000026 /* ReplyTriggerDetector.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000026 /* ReplyTriggerDetector.swift */; };
+		F10000000000000000000027 /* SpokenReplyMatcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000027 /* SpokenReplyMatcher.swift */; };
+		F10000000000000000000028 /* HTTPProtocolCodec.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000028 /* HTTPProtocolCodec.swift */; };
+		F10000000000000000000029 /* HTTPServerTypes.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000029 /* HTTPServerTypes.swift */; };
+		F1000000000000000000002A /* LocalHTTPServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0000000000000000000002A /* LocalHTTPServer.swift */; };
+		F1000000000000000000002B /* ActivityShareSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0000000000000000000002B /* ActivityShareSheet.swift */; };
+		F1000000000000000000002C /* AudioRecorderHelper.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0000000000000000000002C /* AudioRecorderHelper.swift */; };
+		F1000000000000000000002D /* BackgroundKeepAlive.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0000000000000000000002D /* BackgroundKeepAlive.swift */; };
+		F1000000000000000000002E /* NetworkUtils.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0000000000000000000002E /* NetworkUtils.swift */; };
+		F10000000000000000000037 /* ConversationSupportSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000037 /* ConversationSupportSettings.swift */; };
+		F10000000000000000000038 /* DesignSystem.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000038 /* DesignSystem.swift */; };
+		F1000000000000000000003D /* GlassesHUDSimulator+InfoAssist.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0000000000000000000003D /* GlassesHUDSimulator+InfoAssist.swift */; };
+		F1000000000000000000003C /* LocalLLMService+InfoCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0000000000000000000003C /* LocalLLMService+InfoCard.swift */; };
+		F1000000000000000000003B /* WebSearchClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0000000000000000000003B /* WebSearchClient.swift */; };
+		F1000000000000000000003A /* InfoTriggerDetector.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0000000000000000000003A /* InfoTriggerDetector.swift */; };
+		F10000000000000000000039 /* InfoAssistModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000039 /* InfoAssistModels.swift */; };
+		F1000000000000000000002F /* AdaptiveSpeechSegmenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0000000000000000000002F /* AdaptiveSpeechSegmenter.swift */; };
+		F10000000000000000000030 /* LiveClauseCommitter.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000030 /* LiveClauseCommitter.swift */; };
+		F10000000000000000000031 /* PersistentAudioDecoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000031 /* PersistentAudioDecoder.swift */; };
+		F10000000000000000000032 /* RealtimeStreamManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000032 /* RealtimeStreamManager.swift */; };
+		F10000000000000000000033 /* StreamProtocolModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000033 /* StreamProtocolModels.swift */; };
+		F10000000000000000000034 /* AppleTranslationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000034 /* AppleTranslationService.swift */; };
+		F10000000000000000000035 /* PLaMo3TranslateCoreMLRunner.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000035 /* PLaMo3TranslateCoreMLRunner.swift */; };
+		F10000000000000000000036 /* Plamo3Tokenizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000036 /* Plamo3Tokenizer.swift */; };
 		C00000000000000000000032 /* cmudict_en.zlib in Resources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000032 /* cmudict_en.zlib */; };
 		E00000000000000000000003 /* CoreMLLLM in Frameworks */ = {isa = PBXBuildFile; productRef = E00000000000000000000002 /* CoreMLLLM */; };
 		D00000000000000000000001 /* LiveActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000012 /* LiveActivityAttributes.swift */; };
@@ -69,38 +104,73 @@
 /* Begin PBXFileReference section */
 		A00000000000000000000005 /* MemoASRLocalSpike.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MemoASRLocalSpike.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		A00000000000000000000035 /* MemoASRLocalSpikeWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = MemoASRLocalSpikeWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
-		B00000000000000000000001 /* MemoASRLocalSpikeApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemoASRLocalSpikeApp.swift; sourceTree = "<group>"; };
-		B00000000000000000000002 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
-		B00000000000000000000003 /* NetworkUtils.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetworkUtils.swift; sourceTree = "<group>"; };
-		B00000000000000000000004 /* BackgroundKeepAlive.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackgroundKeepAlive.swift; sourceTree = "<group>"; };
-		B00000000000000000000005 /* ASREngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ASREngine.swift; sourceTree = "<group>"; };
-		B00000000000000000000006 /* LocalHTTPServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalHTTPServer.swift; sourceTree = "<group>"; };
-		B00000000000000000000007 /* AudioRecorderHelper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioRecorderHelper.swift; sourceTree = "<group>"; };
-		B00000000000000000000008 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
-		B00000000000000000000009 /* Qwen3MelExtractor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Qwen3MelExtractor.swift; sourceTree = "<group>"; };
-		B00000000000000000000010 /* Qwen3Tokenizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Qwen3Tokenizer.swift; sourceTree = "<group>"; };
-		B00000000000000000000011 /* Qwen3CoreMLRunner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Qwen3CoreMLRunner.swift; sourceTree = "<group>"; };
-		B00000000000000000000012 /* LiveActivityAttributes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveActivityAttributes.swift; sourceTree = "<group>"; };
-		B00000000000000000000013 /* LiveActivityManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveActivityManager.swift; sourceTree = "<group>"; };
 		B00000000000000000000014 /* MemoASRLocalSpikeWidgetBundle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemoASRLocalSpikeWidgetBundle.swift; sourceTree = "<group>"; };
 		B00000000000000000000015 /* MemoASRLiveActivity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemoASRLiveActivity.swift; sourceTree = "<group>"; };
 		B00000000000000000000016 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
-		B00000000000000000000017 /* AppleTranslationService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleTranslationService.swift; sourceTree = "<group>"; };
-		B00000000000000000000018 /* RealtimeStreamManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RealtimeStreamManager.swift; sourceTree = "<group>"; };
-		B00000000000000000000019 /* SenseVoiceCoreMLRunner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SenseVoiceCoreMLRunner.swift; sourceTree = "<group>"; };
-		B00000000000000000000020 /* AppleSpeechRunner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleSpeechRunner.swift; sourceTree = "<group>"; };
-		B00000000000000000000021 /* TravelLogStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TravelLogStore.swift; sourceTree = "<group>"; };
-		B00000000000000000000022 /* TravelMapView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TravelMapView.swift; sourceTree = "<group>"; };
-		B00000000000000000000023 /* TranslationHistoryStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TranslationHistoryStore.swift; sourceTree = "<group>"; };
-		B00000000000000000000024 /* TranslationHistoryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TranslationHistoryView.swift; sourceTree = "<group>"; };
-		B00000000000000000000025 /* GlassesHUDSimulator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlassesHUDSimulator.swift; sourceTree = "<group>"; };
-		B00000000000000000000026 /* GlassesHUDSimulatorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlassesHUDSimulatorView.swift; sourceTree = "<group>"; };
-		B00000000000000000000027 /* CoreMLDownloadHelper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoreMLDownloadHelper.swift; sourceTree = "<group>"; };
-		B00000000000000000000028 /* Plamo3Tokenizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Plamo3Tokenizer.swift; sourceTree = "<group>"; };
-		B00000000000000000000029 /* PLaMo3TranslateCoreMLRunner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PLaMo3TranslateCoreMLRunner.swift; sourceTree = "<group>"; };
-		B00000000000000000000030 /* LocalLLMService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalLLMService.swift; sourceTree = "<group>"; };
-		B00000000000000000000031 /* ReplyAssistEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReplyAssistEngine.swift; sourceTree = "<group>"; };
+		F00000000000000000000001 /* ASREngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ASREngine.swift; sourceTree = "<group>"; };
+		F00000000000000000000002 /* AppleSpeechRunner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleSpeechRunner.swift; sourceTree = "<group>"; };
+		F00000000000000000000003 /* Qwen3CoreMLRunner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Qwen3CoreMLRunner.swift; sourceTree = "<group>"; };
+		F00000000000000000000004 /* Qwen3MelExtractor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Qwen3MelExtractor.swift; sourceTree = "<group>"; };
+		F00000000000000000000005 /* Qwen3Tokenizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Qwen3Tokenizer.swift; sourceTree = "<group>"; };
+		F00000000000000000000006 /* SenseVoiceCoreMLRunner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SenseVoiceCoreMLRunner.swift; sourceTree = "<group>"; };
+		F00000000000000000000007 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
+		F00000000000000000000008 /* MemoASRLocalSpikeApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemoASRLocalSpikeApp.swift; sourceTree = "<group>"; };
+		F00000000000000000000009 /* SpikeViewModel+Diagnostics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SpikeViewModel+Diagnostics.swift"; sourceTree = "<group>"; };
+		F0000000000000000000000A /* SpikeViewModel+Engines.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SpikeViewModel+Engines.swift"; sourceTree = "<group>"; };
+		F0000000000000000000000B /* SpikeViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpikeViewModel.swift; sourceTree = "<group>"; };
+		F0000000000000000000000C /* GPSSectionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GPSSectionView.swift; sourceTree = "<group>"; };
+		F0000000000000000000000D /* HomeDashboardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeDashboardView.swift; sourceTree = "<group>"; };
+		F0000000000000000000000E /* LiveStatusSectionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveStatusSectionView.swift; sourceTree = "<group>"; };
+		F0000000000000000000000F /* LocalLLMSectionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalLLMSectionView.swift; sourceTree = "<group>"; };
+		F00000000000000000000010 /* SpeechTranslationSectionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpeechTranslationSectionView.swift; sourceTree = "<group>"; };
+		F00000000000000000000011 /* GlassesHUDCanvasView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlassesHUDCanvasView.swift; sourceTree = "<group>"; };
+		F00000000000000000000012 /* GlassesHUDSimulator+Demo.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "GlassesHUDSimulator+Demo.swift"; sourceTree = "<group>"; };
+		F00000000000000000000013 /* GlassesHUDSimulator+ReplyAssist.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "GlassesHUDSimulator+ReplyAssist.swift"; sourceTree = "<group>"; };
+		F00000000000000000000014 /* GlassesHUDSimulator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlassesHUDSimulator.swift; sourceTree = "<group>"; };
+		F00000000000000000000015 /* GlassesHUDSimulatorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlassesHUDSimulatorView.swift; sourceTree = "<group>"; };
+		F00000000000000000000016 /* GlassesHUDTextWrapper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlassesHUDTextWrapper.swift; sourceTree = "<group>"; };
+		F00000000000000000000017 /* HUDModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HUDModels.swift; sourceTree = "<group>"; };
+		F00000000000000000000018 /* LocalMicStreamCapturer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalMicStreamCapturer.swift; sourceTree = "<group>"; };
+		F00000000000000000000019 /* TranslationHistoryStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TranslationHistoryStore.swift; sourceTree = "<group>"; };
+		F0000000000000000000001A /* TranslationHistoryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TranslationHistoryView.swift; sourceTree = "<group>"; };
+		F0000000000000000000001B /* TravelLogStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TravelLogStore.swift; sourceTree = "<group>"; };
+		F0000000000000000000001C /* TravelMapView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TravelMapView.swift; sourceTree = "<group>"; };
+		B00000000000000000000008 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		F0000000000000000000001D /* LocalLLMService+ReplySuggest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "LocalLLMService+ReplySuggest.swift"; sourceTree = "<group>"; };
+		F0000000000000000000001E /* LocalLLMService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalLLMService.swift; sourceTree = "<group>"; };
+		F0000000000000000000001F /* LocalLLMTypes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalLLMTypes.swift; sourceTree = "<group>"; };
+		B00000000000000000000012 /* LiveActivityAttributes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveActivityAttributes.swift; sourceTree = "<group>"; };
+		F00000000000000000000020 /* LiveActivityManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveActivityManager.swift; sourceTree = "<group>"; };
+		F00000000000000000000021 /* EnglishPronouncer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EnglishPronouncer.swift; sourceTree = "<group>"; };
+		F00000000000000000000022 /* HangulJamoUtils.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HangulJamoUtils.swift; sourceTree = "<group>"; };
+		F00000000000000000000023 /* JapanesePronouncer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JapanesePronouncer.swift; sourceTree = "<group>"; };
+		F00000000000000000000024 /* ReplyAssistModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReplyAssistModels.swift; sourceTree = "<group>"; };
+		F00000000000000000000025 /* ReplySuggestionParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReplySuggestionParser.swift; sourceTree = "<group>"; };
+		F00000000000000000000026 /* ReplyTriggerDetector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReplyTriggerDetector.swift; sourceTree = "<group>"; };
+		F00000000000000000000027 /* SpokenReplyMatcher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpokenReplyMatcher.swift; sourceTree = "<group>"; };
 		B00000000000000000000032 /* cmudict_en.zlib */ = {isa = PBXFileReference; lastKnownFileType = file; path = cmudict_en.zlib; sourceTree = "<group>"; };
+		F00000000000000000000028 /* HTTPProtocolCodec.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HTTPProtocolCodec.swift; sourceTree = "<group>"; };
+		F00000000000000000000029 /* HTTPServerTypes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HTTPServerTypes.swift; sourceTree = "<group>"; };
+		F0000000000000000000002A /* LocalHTTPServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalHTTPServer.swift; sourceTree = "<group>"; };
+		F0000000000000000000002B /* ActivityShareSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActivityShareSheet.swift; sourceTree = "<group>"; };
+		F0000000000000000000002C /* AudioRecorderHelper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioRecorderHelper.swift; sourceTree = "<group>"; };
+		F0000000000000000000002D /* BackgroundKeepAlive.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackgroundKeepAlive.swift; sourceTree = "<group>"; };
+		F0000000000000000000002E /* NetworkUtils.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetworkUtils.swift; sourceTree = "<group>"; };
+		F00000000000000000000037 /* ConversationSupportSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConversationSupportSettings.swift; sourceTree = "<group>"; };
+		F00000000000000000000038 /* DesignSystem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DesignSystem.swift; sourceTree = "<group>"; };
+		F0000000000000000000003D /* GlassesHUDSimulator+InfoAssist.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "GlassesHUDSimulator+InfoAssist.swift"; sourceTree = "<group>"; };
+		F0000000000000000000003C /* LocalLLMService+InfoCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "LocalLLMService+InfoCard.swift"; sourceTree = "<group>"; };
+		F0000000000000000000003B /* WebSearchClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WebSearchClient.swift"; sourceTree = "<group>"; };
+		F0000000000000000000003A /* InfoTriggerDetector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "InfoTriggerDetector.swift"; sourceTree = "<group>"; };
+		F00000000000000000000039 /* InfoAssistModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "InfoAssistModels.swift"; sourceTree = "<group>"; };
+		F0000000000000000000002F /* AdaptiveSpeechSegmenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdaptiveSpeechSegmenter.swift; sourceTree = "<group>"; };
+		F00000000000000000000030 /* LiveClauseCommitter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveClauseCommitter.swift; sourceTree = "<group>"; };
+		F00000000000000000000031 /* PersistentAudioDecoder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersistentAudioDecoder.swift; sourceTree = "<group>"; };
+		F00000000000000000000032 /* RealtimeStreamManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RealtimeStreamManager.swift; sourceTree = "<group>"; };
+		F00000000000000000000033 /* StreamProtocolModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreamProtocolModels.swift; sourceTree = "<group>"; };
+		F00000000000000000000034 /* AppleTranslationService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleTranslationService.swift; sourceTree = "<group>"; };
+		F00000000000000000000035 /* PLaMo3TranslateCoreMLRunner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PLaMo3TranslateCoreMLRunner.swift; sourceTree = "<group>"; };
+		F00000000000000000000036 /* Plamo3Tokenizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Plamo3Tokenizer.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -131,37 +201,200 @@
 			);
 			sourceTree = "<group>";
 		};
+		F20000000000000000000002 /* Views */ = {
+			isa = PBXGroup;
+			children = (
+				F00000000000000000000038 /* DesignSystem.swift */,
+				F0000000000000000000000C /* GPSSectionView.swift */,
+				F0000000000000000000000D /* HomeDashboardView.swift */,
+				F0000000000000000000000E /* LiveStatusSectionView.swift */,
+				F0000000000000000000000F /* LocalLLMSectionView.swift */,
+				F00000000000000000000010 /* SpeechTranslationSectionView.swift */,
+			);
+			path = Views;
+			sourceTree = "<group>";
+		};
+		F20000000000000000000001 /* App */ = {
+			isa = PBXGroup;
+			children = (
+				F20000000000000000000002 /* Views */,
+				F00000000000000000000007 /* ContentView.swift */,
+				F00000000000000000000008 /* MemoASRLocalSpikeApp.swift */,
+				F00000000000000000000009 /* SpikeViewModel+Diagnostics.swift */,
+				F0000000000000000000000A /* SpikeViewModel+Engines.swift */,
+				F0000000000000000000000B /* SpikeViewModel.swift */,
+			);
+			path = App;
+			sourceTree = "<group>";
+		};
+		F20000000000000000000003 /* ASR */ = {
+			isa = PBXGroup;
+			children = (
+				F00000000000000000000002 /* AppleSpeechRunner.swift */,
+				F00000000000000000000001 /* ASREngine.swift */,
+				F00000000000000000000003 /* Qwen3CoreMLRunner.swift */,
+				F00000000000000000000004 /* Qwen3MelExtractor.swift */,
+				F00000000000000000000005 /* Qwen3Tokenizer.swift */,
+				F00000000000000000000006 /* SenseVoiceCoreMLRunner.swift */,
+			);
+			path = ASR;
+			sourceTree = "<group>";
+		};
+		F20000000000000000000005 /* History */ = {
+			isa = PBXGroup;
+			children = (
+				F00000000000000000000019 /* TranslationHistoryStore.swift */,
+				F0000000000000000000001A /* TranslationHistoryView.swift */,
+			);
+			path = History;
+			sourceTree = "<group>";
+		};
+		F20000000000000000000006 /* HUD */ = {
+			isa = PBXGroup;
+			children = (
+				F00000000000000000000011 /* GlassesHUDCanvasView.swift */,
+				F00000000000000000000012 /* GlassesHUDSimulator+Demo.swift */,
+				F00000000000000000000013 /* GlassesHUDSimulator+ReplyAssist.swift */,
+				F00000000000000000000014 /* GlassesHUDSimulator.swift */,
+				F00000000000000000000015 /* GlassesHUDSimulatorView.swift */,
+				F00000000000000000000016 /* GlassesHUDTextWrapper.swift */,
+				F00000000000000000000017 /* HUDModels.swift */,
+				F00000000000000000000018 /* LocalMicStreamCapturer.swift */,
+				F0000000000000000000003D /* GlassesHUDSimulator+InfoAssist.swift */,
+			);
+			path = HUD;
+			sourceTree = "<group>";
+		};
+		F20000000000000000000007 /* Travel */ = {
+			isa = PBXGroup;
+			children = (
+				F0000000000000000000001B /* TravelLogStore.swift */,
+				F0000000000000000000001C /* TravelMapView.swift */,
+			);
+			path = Travel;
+			sourceTree = "<group>";
+		};
+		F20000000000000000000004 /* Features */ = {
+			isa = PBXGroup;
+			children = (
+				F20000000000000000000005 /* History */,
+				F20000000000000000000006 /* HUD */,
+				F20000000000000000000007 /* Travel */,
+			);
+			path = Features;
+			sourceTree = "<group>";
+		};
+		F20000000000000000000008 /* LiveActivity */ = {
+			isa = PBXGroup;
+			children = (
+				B00000000000000000000012 /* LiveActivityAttributes.swift */,
+				F00000000000000000000020 /* LiveActivityManager.swift */,
+			);
+			path = LiveActivity;
+			sourceTree = "<group>";
+		};
+		F20000000000000000000009 /* LLM */ = {
+			isa = PBXGroup;
+			children = (
+				F0000000000000000000001D /* LocalLLMService+ReplySuggest.swift */,
+				F0000000000000000000003C /* LocalLLMService+InfoCard.swift */,
+				F0000000000000000000001E /* LocalLLMService.swift */,
+				F0000000000000000000001F /* LocalLLMTypes.swift */,
+			);
+			path = LLM;
+			sourceTree = "<group>";
+		};
+		F2000000000000000000000B /* Pronouncers */ = {
+			isa = PBXGroup;
+			children = (
+				F00000000000000000000021 /* EnglishPronouncer.swift */,
+				F00000000000000000000022 /* HangulJamoUtils.swift */,
+				F00000000000000000000023 /* JapanesePronouncer.swift */,
+			);
+			path = Pronouncers;
+			sourceTree = "<group>";
+		};
+		F2000000000000000000000A /* ReplyAssist */ = {
+			isa = PBXGroup;
+			children = (
+				F2000000000000000000000B /* Pronouncers */,
+				F00000000000000000000024 /* ReplyAssistModels.swift */,
+				F0000000000000000000003B /* WebSearchClient.swift */,
+				F0000000000000000000003A /* InfoTriggerDetector.swift */,
+				F00000000000000000000039 /* InfoAssistModels.swift */,
+				F00000000000000000000025 /* ReplySuggestionParser.swift */,
+				F00000000000000000000026 /* ReplyTriggerDetector.swift */,
+				F00000000000000000000027 /* SpokenReplyMatcher.swift */,
+			);
+			path = ReplyAssist;
+			sourceTree = "<group>";
+		};
+		F2000000000000000000000C /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				B00000000000000000000032 /* cmudict_en.zlib */,
+			);
+			path = Resources;
+			sourceTree = "<group>";
+		};
+		F2000000000000000000000D /* Server */ = {
+			isa = PBXGroup;
+			children = (
+				F00000000000000000000028 /* HTTPProtocolCodec.swift */,
+				F00000000000000000000029 /* HTTPServerTypes.swift */,
+				F0000000000000000000002A /* LocalHTTPServer.swift */,
+			);
+			path = Server;
+			sourceTree = "<group>";
+		};
+		F2000000000000000000000E /* Shared */ = {
+			isa = PBXGroup;
+			children = (
+				F0000000000000000000002B /* ActivityShareSheet.swift */,
+				F0000000000000000000002C /* AudioRecorderHelper.swift */,
+				F0000000000000000000002D /* BackgroundKeepAlive.swift */,
+				F0000000000000000000002E /* NetworkUtils.swift */,
+				F00000000000000000000037 /* ConversationSupportSettings.swift */,
+			);
+			path = Shared;
+			sourceTree = "<group>";
+		};
+		F2000000000000000000000F /* Streaming */ = {
+			isa = PBXGroup;
+			children = (
+				F0000000000000000000002F /* AdaptiveSpeechSegmenter.swift */,
+				F00000000000000000000030 /* LiveClauseCommitter.swift */,
+				F00000000000000000000031 /* PersistentAudioDecoder.swift */,
+				F00000000000000000000032 /* RealtimeStreamManager.swift */,
+				F00000000000000000000033 /* StreamProtocolModels.swift */,
+			);
+			path = Streaming;
+			sourceTree = "<group>";
+		};
+		F20000000000000000000010 /* Translation */ = {
+			isa = PBXGroup;
+			children = (
+				F00000000000000000000034 /* AppleTranslationService.swift */,
+				F00000000000000000000036 /* Plamo3Tokenizer.swift */,
+				F00000000000000000000035 /* PLaMo3TranslateCoreMLRunner.swift */,
+			);
+			path = Translation;
+			sourceTree = "<group>";
+		};
 		A00000000000000000000003 /* MemoASRLocalSpike */ = {
 			isa = PBXGroup;
 			children = (
-				B00000000000000000000001 /* MemoASRLocalSpikeApp.swift */,
-				B00000000000000000000002 /* ContentView.swift */,
-				B00000000000000000000003 /* NetworkUtils.swift */,
-				B00000000000000000000004 /* BackgroundKeepAlive.swift */,
-				B00000000000000000000005 /* ASREngine.swift */,
-				B00000000000000000000006 /* LocalHTTPServer.swift */,
-				B00000000000000000000007 /* AudioRecorderHelper.swift */,
-				B00000000000000000000009 /* Qwen3MelExtractor.swift */,
-				B00000000000000000000010 /* Qwen3Tokenizer.swift */,
-				B00000000000000000000011 /* Qwen3CoreMLRunner.swift */,
-				B00000000000000000000012 /* LiveActivityAttributes.swift */,
-				B00000000000000000000013 /* LiveActivityManager.swift */,
-				B00000000000000000000017 /* AppleTranslationService.swift */,
-				B00000000000000000000018 /* RealtimeStreamManager.swift */,
-				B00000000000000000000019 /* SenseVoiceCoreMLRunner.swift */,
-				B00000000000000000000020 /* AppleSpeechRunner.swift */,
-				B00000000000000000000021 /* TravelLogStore.swift */,
-				B00000000000000000000022 /* TravelMapView.swift */,
-				B00000000000000000000023 /* TranslationHistoryStore.swift */,
-				B00000000000000000000024 /* TranslationHistoryView.swift */,
-				B00000000000000000000025 /* GlassesHUDSimulator.swift */,
-				B00000000000000000000026 /* GlassesHUDSimulatorView.swift */,
-				B00000000000000000000027 /* CoreMLDownloadHelper.swift */,
-				B00000000000000000000028 /* Plamo3Tokenizer.swift */,
-				B00000000000000000000029 /* PLaMo3TranslateCoreMLRunner.swift */,
-				B00000000000000000000030 /* LocalLLMService.swift */,
-				B00000000000000000000031 /* ReplyAssistEngine.swift */,
-				B00000000000000000000032 /* cmudict_en.zlib */,
+				F20000000000000000000001 /* App */,
+				F20000000000000000000003 /* ASR */,
+				F20000000000000000000004 /* Features */,
+				F20000000000000000000008 /* LiveActivity */,
+				F20000000000000000000009 /* LLM */,
+				F2000000000000000000000A /* ReplyAssist */,
+				F2000000000000000000000C /* Resources */,
+				F2000000000000000000000D /* Server */,
+				F2000000000000000000000E /* Shared */,
+				F2000000000000000000000F /* Streaming */,
+				F20000000000000000000010 /* Translation */,
 				B00000000000000000000008 /* Info.plist */,
 			);
 			path = MemoASRLocalSpike;
@@ -292,33 +525,68 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				C00000000000000000000001 /* MemoASRLocalSpikeApp.swift in Sources */,
-				C00000000000000000000002 /* ContentView.swift in Sources */,
-				C00000000000000000000003 /* NetworkUtils.swift in Sources */,
-				C00000000000000000000004 /* BackgroundKeepAlive.swift in Sources */,
-				C00000000000000000000005 /* ASREngine.swift in Sources */,
-				C00000000000000000000006 /* LocalHTTPServer.swift in Sources */,
-				C00000000000000000000007 /* AudioRecorderHelper.swift in Sources */,
-				C00000000000000000000009 /* Qwen3MelExtractor.swift in Sources */,
-				C00000000000000000000010 /* Qwen3Tokenizer.swift in Sources */,
-				C00000000000000000000011 /* Qwen3CoreMLRunner.swift in Sources */,
+				F10000000000000000000001 /* ASREngine.swift in Sources */,
+				F10000000000000000000002 /* AppleSpeechRunner.swift in Sources */,
+				F10000000000000000000003 /* Qwen3CoreMLRunner.swift in Sources */,
+				F10000000000000000000004 /* Qwen3MelExtractor.swift in Sources */,
+				F10000000000000000000005 /* Qwen3Tokenizer.swift in Sources */,
+				F10000000000000000000006 /* SenseVoiceCoreMLRunner.swift in Sources */,
+				F10000000000000000000007 /* ContentView.swift in Sources */,
+				F10000000000000000000008 /* MemoASRLocalSpikeApp.swift in Sources */,
+				F10000000000000000000009 /* SpikeViewModel+Diagnostics.swift in Sources */,
+				F1000000000000000000000A /* SpikeViewModel+Engines.swift in Sources */,
+				F1000000000000000000000B /* SpikeViewModel.swift in Sources */,
+				F1000000000000000000000C /* GPSSectionView.swift in Sources */,
+				F1000000000000000000000D /* HomeDashboardView.swift in Sources */,
+				F1000000000000000000000E /* LiveStatusSectionView.swift in Sources */,
+				F1000000000000000000000F /* LocalLLMSectionView.swift in Sources */,
+				F10000000000000000000010 /* SpeechTranslationSectionView.swift in Sources */,
+				F10000000000000000000011 /* GlassesHUDCanvasView.swift in Sources */,
+				F10000000000000000000012 /* GlassesHUDSimulator+Demo.swift in Sources */,
+				F10000000000000000000013 /* GlassesHUDSimulator+ReplyAssist.swift in Sources */,
+				F10000000000000000000014 /* GlassesHUDSimulator.swift in Sources */,
+				F10000000000000000000015 /* GlassesHUDSimulatorView.swift in Sources */,
+				F10000000000000000000016 /* GlassesHUDTextWrapper.swift in Sources */,
+				F10000000000000000000017 /* HUDModels.swift in Sources */,
+				F10000000000000000000018 /* LocalMicStreamCapturer.swift in Sources */,
+				F10000000000000000000019 /* TranslationHistoryStore.swift in Sources */,
+				F1000000000000000000001A /* TranslationHistoryView.swift in Sources */,
+				F1000000000000000000001B /* TravelLogStore.swift in Sources */,
+				F1000000000000000000001C /* TravelMapView.swift in Sources */,
+				F1000000000000000000001D /* LocalLLMService+ReplySuggest.swift in Sources */,
+				F1000000000000000000001E /* LocalLLMService.swift in Sources */,
+				F1000000000000000000001F /* LocalLLMTypes.swift in Sources */,
 				C00000000000000000000012 /* LiveActivityAttributes.swift in Sources */,
-				C00000000000000000000013 /* LiveActivityManager.swift in Sources */,
-				C00000000000000000000017 /* AppleTranslationService.swift in Sources */,
-				C00000000000000000000018 /* RealtimeStreamManager.swift in Sources */,
-				C00000000000000000000019 /* SenseVoiceCoreMLRunner.swift in Sources */,
-				C00000000000000000000020 /* AppleSpeechRunner.swift in Sources */,
-				C00000000000000000000021 /* TravelLogStore.swift in Sources */,
-				C00000000000000000000022 /* TravelMapView.swift in Sources */,
-				C00000000000000000000023 /* TranslationHistoryStore.swift in Sources */,
-				C00000000000000000000024 /* TranslationHistoryView.swift in Sources */,
-				C00000000000000000000025 /* GlassesHUDSimulator.swift in Sources */,
-				C00000000000000000000026 /* GlassesHUDSimulatorView.swift in Sources */,
-				C00000000000000000000027 /* CoreMLDownloadHelper.swift in Sources */,
-				C00000000000000000000028 /* Plamo3Tokenizer.swift in Sources */,
-				C00000000000000000000029 /* PLaMo3TranslateCoreMLRunner.swift in Sources */,
-				C00000000000000000000030 /* LocalLLMService.swift in Sources */,
-				C00000000000000000000031 /* ReplyAssistEngine.swift in Sources */,
+				F10000000000000000000020 /* LiveActivityManager.swift in Sources */,
+				F10000000000000000000021 /* EnglishPronouncer.swift in Sources */,
+				F10000000000000000000022 /* HangulJamoUtils.swift in Sources */,
+				F10000000000000000000023 /* JapanesePronouncer.swift in Sources */,
+				F10000000000000000000024 /* ReplyAssistModels.swift in Sources */,
+				F10000000000000000000025 /* ReplySuggestionParser.swift in Sources */,
+				F10000000000000000000026 /* ReplyTriggerDetector.swift in Sources */,
+				F10000000000000000000027 /* SpokenReplyMatcher.swift in Sources */,
+				F10000000000000000000028 /* HTTPProtocolCodec.swift in Sources */,
+				F10000000000000000000029 /* HTTPServerTypes.swift in Sources */,
+				F1000000000000000000002A /* LocalHTTPServer.swift in Sources */,
+				F1000000000000000000002B /* ActivityShareSheet.swift in Sources */,
+				F1000000000000000000002C /* AudioRecorderHelper.swift in Sources */,
+				F1000000000000000000002D /* BackgroundKeepAlive.swift in Sources */,
+				F1000000000000000000002E /* NetworkUtils.swift in Sources */,
+				F10000000000000000000037 /* ConversationSupportSettings.swift in Sources */,
+				F10000000000000000000038 /* DesignSystem.swift in Sources */,
+				F1000000000000000000003D /* GlassesHUDSimulator+InfoAssist.swift in Sources */,
+				F1000000000000000000003C /* LocalLLMService+InfoCard.swift in Sources */,
+				F1000000000000000000003B /* WebSearchClient.swift in Sources */,
+				F1000000000000000000003A /* InfoTriggerDetector.swift in Sources */,
+				F10000000000000000000039 /* InfoAssistModels.swift in Sources */,
+				F1000000000000000000002F /* AdaptiveSpeechSegmenter.swift in Sources */,
+				F10000000000000000000030 /* LiveClauseCommitter.swift in Sources */,
+				F10000000000000000000031 /* PersistentAudioDecoder.swift in Sources */,
+				F10000000000000000000032 /* RealtimeStreamManager.swift in Sources */,
+				F10000000000000000000033 /* StreamProtocolModels.swift in Sources */,
+				F10000000000000000000034 /* AppleTranslationService.swift in Sources */,
+				F10000000000000000000035 /* PLaMo3TranslateCoreMLRunner.swift in Sources */,
+				F10000000000000000000036 /* Plamo3Tokenizer.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -389,7 +657,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
-				DEVELOPMENT_TEAM = "";
+				DEVELOPMENT_TEAM = UHF42VJN44;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = MemoASRLocalSpike/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
@@ -410,7 +678,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
-				DEVELOPMENT_TEAM = "";
+				DEVELOPMENT_TEAM = UHF42VJN44;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = MemoASRLocalSpike/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
@@ -432,7 +700,7 @@
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_STYLE = Automatic;
-				DEVELOPMENT_TEAM = "";
+				DEVELOPMENT_TEAM = UHF42VJN44;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = MemoASRLocalSpikeWidget/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
@@ -456,7 +724,7 @@
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_STYLE = Automatic;
-				DEVELOPMENT_TEAM = "";
+				DEVELOPMENT_TEAM = UHF42VJN44;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = MemoASRLocalSpikeWidget/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;

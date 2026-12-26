@@ -4,14 +4,14 @@
 # memomind_local_translator
 
 **MemoMind One 스마트 안경용 온디바이스 실시간 통역**<br>
-음성 인식 3종(`Apple STT` · `SenseVoiceSmall INT8` · `Qwen3-ASR 0.6B`)과 Apple 오프라인 번역을 iPhone 로컬 서버에서 처리하고, 안경 HUD · iOS 앱 · Live Activity로 자막을 띄운다.
+음성 인식 3종(`Apple STT` · `SenseVoiceSmall INT8` · `Qwen3-ASR 0.6B`)과 Apple 오프라인 번역을 iPhone 로컬 서버에서 처리하고, 안경 HUD · iOS 앱 · Live Activity로 자막을 띄운다. 로컬 LLM(`Gemma 4 E2B`) 기반 **대화 지원**(추천 답변 · 정보 카드)은 옵션으로 켠다.
 
 ![iOS](https://img.shields.io/badge/iOS-26.0%2B-000000?style=flat-square&logo=apple&logoColor=white)
 ![Swift](https://img.shields.io/badge/Swift-5.0-F05138?style=flat-square&logo=swift&logoColor=white)
-![Plugin](https://img.shields.io/badge/plugin-v0.2.8-007700?style=flat-square)
+![Plugin](https://img.shields.io/badge/plugin-v0.2.10-007700?style=flat-square)
 [![License](https://img.shields.io/badge/License-CC_BY--NC_4.0-8A8A8A?style=flat-square)](LICENSE)
 
-[개요](#개요) • [동작 구조](#동작-구조) • [저장소 구성](#저장소-구성) • [화면 예시](#화면-예시) • [음성 인식 엔진](#음성-인식-엔진-3종) • [실시간 통역](#실시간-스트리밍-통역-v028) • [빠른 시작](#빠른-시작) • [실측 결과](#실측-결과) • [제약](#제약-및-확인-상태)
+[개요](#개요) • [동작 구조](#동작-구조) • [저장소 구성](#저장소-구성) • [화면 예시](#화면-예시) • [음성 인식 엔진](#음성-인식-엔진-3종) • [실시간 통역](#실시간-스트리밍-통역-v0210) • [대화 지원](#대화-지원로컬-llm) • [빠른 시작](#빠른-시작) • [실측 결과](#실측-결과) • [제약](#제약-및-확인-상태)
 
 </div>
 
@@ -22,6 +22,7 @@
 - **온디바이스 처리** — 음성 인식과 번역은 모두 기기 안에서 끝난다(`SpeechAnalyzer`, `TranslationSession`, CoreML 모델). 네트워크는 최초 실행 시 번역팩·모델 다운로드에만 필요하다.
 - **엔진 3종 선택** — 기본 `Apple STT`(가장 빠르고 여유 RAM이 가장 큼), 자동 언어 감지가 필요하면 `SenseVoiceSmall INT8`, 10개국어 이상을 다뤄야 하면 `Qwen3-ASR 0.6B`.
 - **문장 끝을 기다리지 않는 통역** — 100ms 청크 연속 스트리밍, 의미 단위 마이크로 커밋, 번역 세션 워밍업과 확정 문장 배치 번역으로 첫 자막 지연을 줄였다.
+- **대화 지원 (옵션)** — 홈 탭 `대화 지원` 스위치를 켜면 로컬 LLM(`Gemma 4 E2B Stateful`)이 상대 발화를 읽고 안경 HUD에 **추천 답변**과 **정보 카드**를 띄운다. 정보 카드는 필요할 때만 웹 검색(날씨·위키백과·DuckDuckGo) 결과를 근거로 만든다.
 - **안경 HUD + iOS 앱** — 미니멀 최신 3줄 안경 자막(단계별 밝기·슬라이드업), 앱 내 안경 HUD 시뮬레이터, 번역 기록·검색·내보내기, 여행 지도(GPX), Dynamic Island / 잠금화면 Live Activity.
 
 > [!IMPORTANT]
@@ -37,6 +38,9 @@
   → Apple Translation (오프라인 데몬, 16슬롯 LRU 캐시·Task 공유)
   → 본질형 최신 3줄 GRAY_4 / LZ4 프레임
   → web_bridge.gmp (안경 HUD) + 앱 내 안경 HUD 시뮬레이터 + Live Activity + 번역 기록 / 여행 지도
+
+[대화 지원 ON] 확정 자막 → Gemma 4 E2B 로컬 LLM (+ 필요 시 웹 검색)
+  → 추천 답변 / 정보 카드 → 안경 HUD 최상위 오버레이
 ```
 
 ## 저장소 구성
@@ -44,8 +48,8 @@
 | 경로 | 설명 |
 | --- | --- |
 | `ios-server/` | iOS 로컬 서버 Xcode 프로젝트 (`MemoASRLocalSpike`, `MemoASRLocalSpikeWidget`, 외부 SwiftPM 의존성 0개) |
-| `web-plugin/` | MemoMind PhoneSDK Bridge 2.0 Web 플러그인 소스 (`com.memolocal.translator` v0.2.8) |
-| `dist/local-translator-0.2.8.mmpkg` | MemoMind Desktop Studio 임포트용 빌드 패키지 (8개 파일, 36,631바이트) |
+| `web-plugin/` | MemoMind PhoneSDK Bridge 2.0 Web 플러그인 소스 (`com.memolocal.translator` v0.2.10) |
+| `dist/local-translator-0.2.10.mmpkg` | MemoMind Desktop Studio 임포트용 빌드 패키지 (8개 파일, 37,003바이트) |
 | `docs/images/` | iOS 앱(`MemoLocal`) 라이트/다크 모드 화면 예시 이미지 |
 | `LICENSE` | 직접 작성한 소스코드·문서용 CC BY-NC 4.0 (비상업적 이용·공유 허용, 상업적 이용·재배포 금지) |
 
@@ -53,18 +57,18 @@
 
 ## 화면 예시
 
-`MemoLocal` iOS 앱의 세 탭이다.
+`MemoLocal` iOS 앱은 `홈` · `안경 HUD` · `번역 기록` · `여행 지도` 4탭이다. 아래 이미지는 `홈` · `번역 기록` · `여행 지도` 화면이다.
 
-| 서버 | 번역 기록 | 여행 지도 |
+| 홈 | 번역 기록 | 여행 지도 |
 | :---: | :---: | :---: |
-| <img src="docs/images/ios-server-light.png" alt="MemoLocal 서버 탭 라이트 모드" width="240" /> | <img src="docs/images/ios-history-light.png" alt="MemoLocal 번역 기록 탭 라이트 모드" width="240" /> | <img src="docs/images/ios-travel-map-light.png" alt="MemoLocal 여행 지도 탭 라이트 모드" width="240" /> |
+| <img src="docs/images/ios-server-light.png" alt="MemoLocal 홈 탭 라이트 모드" width="240" /> | <img src="docs/images/ios-history-light.png" alt="MemoLocal 번역 기록 탭 라이트 모드" width="240" /> | <img src="docs/images/ios-travel-map-light.png" alt="MemoLocal 여행 지도 탭 라이트 모드" width="240" /> |
 
 <details>
 <summary>다크 모드 화면 예시</summary>
 
-| 서버 | 번역 기록 | 여행 지도 |
+| 홈 | 번역 기록 | 여행 지도 |
 | :---: | :---: | :---: |
-| <img src="docs/images/ios-server-dark.png" alt="MemoLocal 서버 탭 다크 모드" width="240" /> | <img src="docs/images/ios-history-dark.png" alt="MemoLocal 번역 기록 탭 다크 모드" width="240" /> | <img src="docs/images/ios-travel-map-dark.png" alt="MemoLocal 여행 지도 탭 다크 모드" width="240" /> |
+| <img src="docs/images/ios-server-dark.png" alt="MemoLocal 홈 탭 다크 모드" width="240" /> | <img src="docs/images/ios-history-dark.png" alt="MemoLocal 번역 기록 탭 다크 모드" width="240" /> | <img src="docs/images/ios-travel-map-dark.png" alt="MemoLocal 여행 지도 탭 다크 모드" width="240" /> |
 
 </details>
 
@@ -81,7 +85,7 @@
 > [!TIP]
 > 입력 언어를 미리 지정할 수 있으면 기본값 `apple`이 가장 빠르고 여유 RAM이 크다. 언어를 모르면 `sensevoice`(한·영·일·중 자동 감지), 10개국어 이상을 다뤄야 하면 `qwen`을 고른다.
 
-## 실시간 스트리밍 통역 (`v0.2.8`)
+## 실시간 스트리밍 통역 (`v0.2.10`)
 
 ### 연속 스트리밍 및 번역 파이프라인
 
@@ -109,11 +113,22 @@
 
 ### iOS 앱 4탭 및 Live Activity
 
-- `홈` 탭: `음성 엔진` 상태 타일 + `GPS 경로`·`아일랜드` 2열 토글 타일, 확정/LIVE 구분 자막 모니터, MemoMind 앱 연동 `활성 언어` 표시(진단용 언어 선택은 접이식 테스트 그룹 내 배치), `오프라인 언어팩`·`음성·번역 진단 테스트` 접이식 그룹 (백그라운드 `:18649` HTTP 서버는 MemoMind 앱 연동을 위해 자동 유지)
-- `안경 HUD` 탭: `600×350 GRAY_4` Canvas 시뮬레이터, 로컬 iPhone 마이크 16kHz PCM16 실시간 스트리밍(`AVAudioEngine`), 영어(`EN→KO`)·일본어(`JA→KO`) 자막 흐름 데모, 외부 MemoMind 앱 스트림 미러링, 안경 버튼 시뮬레이션(`1회`/`2회`/`길게`), 전체 화면 모달, 실시간 `INTERIM`/`FINAL` 이벤트 기록
+- `홈` 탭: `실시간 현황`(상태·최근 자막), `대화 지원` 스위치(켜면 로컬 LLM 섹션 노출), `음성 인식` 엔진 선택·준비, `번역` 엔진 선택·오프라인 언어팩·진단 테스트, `GPS` (백그라운드 `:18649` HTTP 서버는 MemoMind 앱 연동을 위해 자동 유지)
+- `안경 HUD` 탭: `600×350 GRAY_4` Canvas 시뮬레이터, 로컬 iPhone 마이크 16kHz PCM16 실시간 스트리밍(`AVAudioEngine`), 영어(`EN→KO`)·일본어(`JA→KO`)·정보 카드 데모, 외부 MemoMind 앱 스트림 미러링, 안경 버튼 시뮬레이션(`1회`/`2회`/`길게`), 전체 화면 모달, 실시간 `INTERIM`/`FINAL` 이벤트 기록
+- UI 디자인 시스템: 공통 토큰(`DesignSystem.swift`)과 카드·라벨·버튼 컴포넌트로 4탭 스타일 통일, 시스템 라이트/다크 색상 대응
 - `번역 기록` 탭: 로컬 JSON(`translation_history_v1.json`, 최대 1,000건), 검색, 언어쌍 필터 칩, 날짜별 그룹, `캐시 0ms` 표시, 복사·스와이프 삭제, Markdown(`.md`) 내보내기
 - `여행 지도` 탭: Apple `MapKit` 이동 경로 `MapPolyline`(이중 외곽선), 50m 단위 번역 스팟 클러스터링 핀, 역지오코딩, 전체 화면 지도 보기, GPX 1.1 내보내기
 - Dynamic Island / 잠금화면 Live Activity: Apple HIG 기준 적응형 투명 카드, 상태별 시맨틱 컬러, AOD(`isLuminanceReduced`) 대응, Expanded 좌상단 2줄 헤더(`상태` + `GPS`/경고 배지)로 긴 자막 시 하단 잘림 방지
+
+## 대화 지원 (로컬 LLM)
+
+`대화 지원`은 홈 탭 스위치 하나로 켜는 통합 옵션이다(기본 OFF, `UserDefaults` 영속). 끄면 로컬 LLM도 언로드된다.
+
+- **로컬 LLM** — `Gemma 4 E2B` Stateful `MLState`(텍스트 전용, ~3.7GB, CoreML CPU+ANE, MLX/Metal 비사용으로 백그라운드 제약 회피). 최초 사용 시 다운로드가 필요하고, 이후에는 캐시에서 로드한다.
+- **추천 답변** — 상대 발화가 `final`로 확정되면 `ReplyTriggerDetector`가 답변이 필요한 문장인지 판단하고, 최근 대화 문맥으로 답변 2~3개를 만들어 안경 HUD 최상위 오버레이로 띄운다. `중간자막 선행 생성`을 켜면 `interim` 단계에서 미리 생성을 시작하고, 사용자가 추천 문장을 소리 내어 말하면 `SpokenReplyMatcher`(영어·일본어 발음 매칭)가 자동 선택한다. 안경 2회 터치로 `내 답변 전환`(언어 방향 반전) 모드를 쓴다.
+- **정보 카드** — `final` 발화를 `InfoTriggerDetector`가 1차 필터링한 뒤 0.45초 디바운스 후 로컬 LLM이 `종류|제목|본문` 카드를 만들지 판단한다. `웹 검색`을 켜면 날씨(`wttr.in`), 위키백과(`ko.wikipedia.org` OpenSearch), DuckDuckGo Instant Answer 결과를 근거로 요약하고, 관련 정보가 없으면 `없음`으로 끝내 기존 추천 답변 경로로 폴백한다. 카드는 HUD 최상위에 표시되고 12초 뒤 자동으로 닫힌다.
+- **모든 하위 기능은 `대화 지원` ON 상태에서만 동작한다.** 추천 답변 자동 표시, 중간자막 선행 생성, 추천 개수(2/3), 정보 카드 자동 표시, 웹 검색 토글은 `안경 HUD` 탭 설정에 있다.
+- **데모** — `안경 HUD` 탭 재생 메뉴의 `정보 카드 데모`(LLM 미로드 시 내장 예시 카드 폴백) 또는 `-info-card-demo` 런치 인자(캐시된 LLM이 있으면 자동 로드 후 실제 검색·생성). HUD 조작 행의 `정보 카드`·`추천 답변` 버튼으로 수동 생성 가능.
 
 ## 빠른 시작
 
@@ -130,10 +145,11 @@
 2. `MemoASRLocalSpike`, `MemoASRLocalSpikeWidget` 두 타깃의 `Signing & Capabilities`에서 본인 Apple Development Team 선택 (필요 시 Bundle Identifier 변경)
 3. iOS 실기기에 빌드 후 실행 (백그라운드 헤드리스 오프라인 번역 및 `Apple STT`는 iOS 26.0 이상 필요)
 4. 앱 내에서 위치 권한 `항상 허용` 부여 → Apple 번역팩 다운로드 → 엔진(`Apple STT` / `SenseVoice` / `Qwen3`) 준비 → `아일랜드` 활성화 → `GPS` 유지 활성화
+5. 대화 지원을 쓸 때는 홈 탭 `대화 지원` 스위치를 켜고 `로컬 LLM`에서 `Gemma 4 E2B`를 준비한다(최초 다운로드 ~3.7GB, 이후 캐시 로드). 안경 HUD 탭 재생 메뉴 `정보 카드 데모`로 HUD 카드 표시를 확인한다.
 
 ### 2. MemoMind Desktop Studio 임포트
 
-1. MemoMind Desktop Studio 실행 후 상단 `Import package`로 `dist/local-translator-0.2.8.mmpkg` 선택
+1. MemoMind Desktop Studio 실행 후 상단 `Import package`로 `dist/local-translator-0.2.10.mmpkg` 선택
 2. 페어링용 안경 플러그인은 MemoMind Open Platform SDK의 `GlassSDK/build-host/.build/web_bridge/web_bridge.gmp` 선택
 3. 기기 페어링 및 QR 설치 진행
 
@@ -168,6 +184,17 @@
 - EN: `Dictation`이 문장 사이 마침표를 빠뜨리면 `fallbackMinUnits`가 명사구 중간을 자를 수 있다.
 - KO: `Dictation`이 짧은 숨 고르기에 마침표를 찍으면 2어절 조각(`"다음 주."`, `"다시 가."`)이 분리될 수 있다.
 - JA: `Dictation`의 `.frequentFinalization`이 문장 끝 직전에 `isFinal`을 내보내는 사례가 있었다.
+
+### 정보 카드 생성 (실기기, 데모 문장)
+
+| 단계 | 값 |
+| --- | ---: |
+| 로컬 LLM 준비(캐시 로드) | 약 3초 내 ready |
+| 프롬프트 prefill (426 토큰) | 3,012ms (141.4 tok/s) |
+| 카드 생성 decode (27 토큰) | 888ms (29.3 tok/s) |
+| 웹 검색 포함 총 소요 | 3,932ms |
+
+※ iPhone 16 Pro · iOS 27.2.1 · `engine: apple` · `profile: conversation` · `Gemma 4 E2B` 대화 지원 ON · 웹 검색 ON · 데모 문장 `Is the Tsukiji market open on Sundays?` · 2026-12-26 측정. 웹 검색은 위키백과·DuckDuckGo 결과 2건을 사용했다. 검색 스니펫 품질에 따라 카드 내용 정확도가 달라진다.
 
 ### 실시간 번역 지연 (워밍업·배치 번역 적용 후)
 
@@ -236,6 +263,8 @@
 - 디버거를 해제한 실기기에서 GPS OFF 상태면 약 30초 유예시간 후 프로세스 동결
 - Apple 오프라인 번역팩 다운로드는 포그라운드에서 사전 수행 필요
 - `Apple STT`는 자동 언어 감지를 지원하지 않아 입력 언어 지정 필요
+- 대화 지원의 로컬 LLM(`Gemma 4 E2B`)은 텍스트 전용 ~3.7GB 모델로 최초 다운로드에 네트워크·저장 공간이 필요하다. 웹 검색을 쓰려면 네트워크가 필요하다
+- 정보 카드는 웹 검색 스니펫과 로컬 LLM 출력에 의존하므로, 무관한 스니펫이 섞이거나 부정확한 카드가 생성될 수 있다
 - iOS 시뮬레이터에서는 `SpeechAnalyzer` / `TranslationSession` 온디바이스 자산 실행이 제한되며, UI·로컬 HTTP·GPS 경로 시뮬레이션 테스트용으로 사용
 
 ### 미검증 항목
@@ -243,10 +272,13 @@
 - 장시간 야외 이동 시 `여행 기록 · 25m` 모드의 배터리 소모 및 GPS 경로 정밀도
 - Desktop Studio 워크스페이스 자동 탐색·매칭 및 QR 설치 E2E
 - 워밍업·배치 번역 경로의 `appState: background` 상태 재측정, 10분 이상 장시간 세션, 25초 워밍업이 실제 발화 번역과 겹칠 때의 간섭
+- 실제 마이크·블루투스 대화에서 추천 답변·정보 카드 자동 트리거 빈도와 정확도, 장시간 로컬 LLM 상주 시 RAM·발열
+- 안경 HUD 실기기에서 정보 카드 렌더링(시뮬레이터 Canvas 기준으로만 확인)
 
 ## 서드파티 구성 요소
 
 - `web-plugin/vendor/gm-plugin-web-sdk.esm.js`와 페어링 대상 `web_bridge.gmp`는 MemoMind Open Platform Terms(`https://open-platform.memo-mind.com/terms`) 적용 대상이다.
 - `Qwen3-ASR 0.6B CoreML`과 토크나이저 파일은 이 저장소에 포함하지 않으며, 앱 최초 실행 시 HuggingFace(`aufklarer/Qwen3-ASR-CoreML`, `aufklarer/Qwen3-ASR-0.6B-MLX-4bit`)에서 정적 파일 24개를 다운로드한다. 각 업스트림 라이선스를 따른다.
 - `SenseVoiceSmall INT8 CoreML` 파일도 이 저장소에 포함하지 않으며, 선택 시 HuggingFace(`FluidInference/sensevoice-small-coreml`)에서 정적 파일 9개를 다운로드한다. FunASR Model License 등 업스트림 조건을 따른다.
+- 대화 지원용 `Gemma 4 E2B` Stateful 모델 가중치도 저장소에 포함하지 않으며, 앱에서 준비할 때 다운로드한다. 각 업스트림 라이선스를 따른다.
 - 이 저장소에서 직접 작성한 소스코드와 문서의 이용 조건은 [LICENSE](LICENSE)(CC BY-NC 4.0)에 정리되어 있다.

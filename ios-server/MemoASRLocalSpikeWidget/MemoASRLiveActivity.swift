@@ -5,10 +5,7 @@ import SwiftUI
 struct MemoASRLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: MemoASRActivityAttributes.self) { context in
-            LockScreenLiveView(
-                state: context.state,
-                port: context.attributes.port
-            )
+            LockScreenLiveView(state: context.state)
             .widgetURL(URL(string: "memoasrspike://open"))
         } dynamicIsland: { context in
             let state = context.state
@@ -137,7 +134,6 @@ private struct LockScreenLiveView: View {
     @Environment(\.isLuminanceReduced) private var isLuminanceReduced
 
     let state: MemoASRActivityAttributes.ContentState
-    let port: Int
 
     var body: some View {
         let hasLive = !state.liveInterimTranslated.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -520,7 +516,7 @@ private func secondaryMetricText(_ state: MemoASRActivityAttributes.ContentState
 #if DEBUG
 private extension MemoASRActivityAttributes {
     static var preview: MemoASRActivityAttributes {
-        MemoASRActivityAttributes(port: 18649)
+        MemoASRActivityAttributes()
     }
 }
 
@@ -533,14 +529,11 @@ private extension MemoASRActivityAttributes.ContentState {
             isGPSActive: true,
             modelReady: true,
             language: "Japanese",
-            heartbeatCount: 42,
             requestCount: 12,
             lastLatencyMs: 820,
-            lastRTFx: 4.2,
             availableMemoryMB: 3174,
             thermalState: "nominal",
             lastTranscript: "明日の会議は午後3時から始まります。",
-            tailscaleIP: "100.64.0.1",
             targetLanguage: "Korean",
             lastTranslation: "내일 회의는 오후 3시에 시작합니다.",
             recentCaptions: [
@@ -571,14 +564,11 @@ private extension MemoASRActivityAttributes.ContentState {
             isGPSActive: true,
             modelReady: true,
             language: "Japanese",
-            heartbeatCount: 88,
             requestCount: 27,
             lastLatencyMs: 1258,
-            lastRTFx: 2.5,
             availableMemoryMB: 3174,
             thermalState: "nominal",
             lastTranscript: "明日の会議は午後3時から始まります。",
-            tailscaleIP: "100.64.0.1",
             targetLanguage: "Korean",
             lastTranslation: "내일 회의는 오후 3시에 시작합니다.",
             recentCaptions: [
@@ -601,14 +591,11 @@ private extension MemoASRActivityAttributes.ContentState {
             isGPSActive: false,
             modelReady: false,
             language: "Auto",
-            heartbeatCount: 3,
             requestCount: 0,
             lastLatencyMs: 0,
-            lastRTFx: 0,
             availableMemoryMB: 2840,
             thermalState: "nominal",
             lastTranscript: "",
-            tailscaleIP: "100.64.0.1",
             targetLanguage: "Korean"
         )
     }
@@ -621,14 +608,11 @@ private extension MemoASRActivityAttributes.ContentState {
             isGPSActive: true,
             modelReady: false,
             language: "English",
-            heartbeatCount: 14,
             requestCount: 4,
             lastLatencyMs: 0,
-            lastRTFx: 0,
             availableMemoryMB: 1920,
             thermalState: "serious",
             lastTranscript: "",
-            tailscaleIP: "100.64.0.1",
             targetLanguage: "Korean"
         )
     }
